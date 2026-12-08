@@ -1,0 +1,7 @@
+telethon
+langdetect
+ftfy
+python-dotenv
+pymongo
+fastapi
+uvicorn

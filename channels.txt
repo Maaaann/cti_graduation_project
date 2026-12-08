@@ -1,0 +1,6 @@
+# One Telegram channel USERNAME per line (not the display name).
+# Lines starting with # are ignored. Links like https://t.me/name also work.
+AK2010AK
+dailybountywriteup
+lazarusnet
+arabghostschat

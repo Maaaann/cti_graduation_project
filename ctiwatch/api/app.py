@@ -1,0 +1,112 @@
+"""
+Step 2: YOUR API (FastAPI).
+
+A thin layer: every route calls ONE method of the storage object and returns the
+result. The real work (filters, sorting, pages, CVE lookup, stats) lives in storage.py.
+
+    GET /health              is the server up?                (no key needed)
+    GET /threats             list + filters + pages
+    GET /threats/{id}        one threat in full
+    GET /leaks/latest        newest credential / data leaks
+    GET /cve/{cve_id}        threats that mention a CVE
+    GET /stats               numbers for the dashboard
+
+Every route except /health needs the header   X-API-Key: <your key from .env>
+Open http://127.0.0.1:8000/docs to try them in the browser.
+"""
+import secrets
+from typing import Literal, Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Security
+from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyHeader
+
+from ctiwatch import config
+from ctiwatch.storage import get_storage
+
+api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+
+
+def create_app(store=None, api_key=None):
+    """
+    store    a storage object (tests pass a fake one; normally None = use get_storage())
+    api_key  overrides API_KEY from .env (used by tests)
+    """
+    app = FastAPI(
+        title="CTIWatch API",
+        version="0.1",
+        description="Threat data collected from Telegram, classified and risk-scored.",
+    )
+    holder = {"store": store}
+
+    # ---- dependencies (small helpers that routes ask for) -------------------------------
+    def get_store():
+        if holder["store"] is None:
+            holder["store"] = get_storage()        # connects on the first request
+        return holder["store"]
+
+    def require_key(provided: Optional[str] = Security(api_key_header)):
+        expected = api_key if api_key is not None else config.API_KEY
+        if not expected:
+            raise HTTPException(503, "API_KEY is not set on the server")
+        if not provided or not secrets.compare_digest(provided.encode(), expected.encode()):
+            raise HTTPException(401, "Missing or wrong API key")
+
+    protected = [Depends(require_key)]
+
+    # ---- turn storage errors into clean HTTP answers -------------------------------------
+    @app.exception_handler(ValueError)
+    async def bad_input(request, exc):             # e.g. "not a valid CVE id"
+        return JSONResponse(status_code=422, content={"detail": str(exc)})
+
+    @app.exception_handler(NotImplementedError)
+    async def needs_mongo(request, exc):           # STORAGE_BACKEND is still "file"
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    # ---- routes ---------------------------------------------------------------------------
+    @app.get("/health")
+    def health():
+        return {"status": "ok"}
+
+    @app.get("/threats", dependencies=protected)
+    def list_threats(
+        category: Optional[str] = Query(None, max_length=40, description="e.g. credential_leak"),
+        risk_level: Optional[str] = Query(None, max_length=10, description="LOW, MEDIUM, HIGH or CRITICAL"),
+        channel: Optional[str] = Query(None, max_length=80, description="seen in this channel"),
+        days: Optional[int] = Query(None, ge=1, le=3650, description="only the last N days"),
+        sort: Literal["newest", "risk", "sightings"] = "newest",
+        page: int = Query(1, ge=1),
+        page_size: int = Query(20, ge=1, le=100),
+        store=Depends(get_store),
+    ):
+        return store.list_threats(category=category, risk_level=risk_level, channel=channel,
+                                  days=days, sort=sort, page=page, page_size=page_size)
+
+    @app.get("/threats/{threat_id}", dependencies=protected)
+    def get_threat(threat_id: str = Path(..., max_length=64), store=Depends(get_store)):
+        threat = store.get_threat(threat_id)
+        if threat is None:
+            raise HTTPException(404, "Threat not found")
+        return threat
+
+    @app.get("/leaks/latest", dependencies=protected)
+    def latest_leaks(limit: int = Query(20, ge=1, le=100), store=Depends(get_store)):
+        return {"items": store.latest_leaks(limit=limit)}
+
+    @app.get("/cve/{cve_id}", dependencies=protected)
+    def threats_by_cve(
+        cve_id: str = Path(..., max_length=30),
+        page: int = Query(1, ge=1),
+        page_size: int = Query(20, ge=1, le=100),
+        store=Depends(get_store),
+    ):
+        return store.find_by_cve(cve_id, page=page, page_size=page_size)
+
+    @app.get("/stats", dependencies=protected)
+    def stats(days: int = Query(7, ge=1, le=90), store=Depends(get_store)):
+        return store.stats(days=days)
+
+    return app
+
+
+app = create_app()
