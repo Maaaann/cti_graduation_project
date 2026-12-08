@@ -10,40 +10,56 @@ result. The real work (filters, sorting, pages, CVE lookup, stats) lives in stor
     GET /leaks/latest        newest credential / data leaks
     GET /cve/{cve_id}        threats that mention a CVE
     GET /stats               numbers for the dashboard
+    POST /search             one search, many sources (query goes in the JSON body)
+    GET /sources             which search sources exist and are configured
 
 Every route except /health needs the header   X-API-Key: <your key from .env>
 Open http://127.0.0.1:8000/docs to try them in the browser.
 """
 import secrets
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Security
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 
 from ctiwatch import config
+from ctiwatch.search.local import LocalSource
+from ctiwatch.search.models import SearchRequest, SearchResponse, SourceInfo
+from ctiwatch.search.registry import Registry
+from ctiwatch.search.service import SearchService
 from ctiwatch.storage import get_storage
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 
 
-def create_app(store=None, api_key=None):
+def create_app(store=None, api_key=None, registry=None):
     """
     store    a storage object (tests pass a fake one; normally None = use get_storage())
     api_key  overrides API_KEY from .env (used by tests)
+    registry the search sources (None = just the local source; external ones are added later)
     """
     app = FastAPI(
         title="CTIWatch API",
         version="0.1",
         description="Threat data collected from Telegram, classified and risk-scored.",
     )
-    holder = {"store": store}
+    holder = {"store": store, "search": None}
 
     # ---- dependencies (small helpers that routes ask for) -------------------------------
     def get_store():
         if holder["store"] is None:
             holder["store"] = get_storage()        # connects on the first request
         return holder["store"]
+
+    def get_search_service():
+        if holder["search"] is None:
+            reg = registry
+            if reg is None:
+                reg = Registry()
+                reg.register(LocalSource(get_store()))
+            holder["search"] = SearchService(reg)
+        return holder["search"]
 
     def require_key(provided: Optional[str] = Security(api_key_header)):
         expected = api_key if api_key is not None else config.API_KEY
@@ -105,6 +121,14 @@ def create_app(store=None, api_key=None):
     @app.get("/stats", dependencies=protected)
     def stats(days: int = Query(7, ge=1, le=90), store=Depends(get_store)):
         return store.stats(days=days)
+
+    @app.post("/search", response_model=SearchResponse, dependencies=protected)
+    def search(body: SearchRequest, service=Depends(get_search_service)):
+        return service.search(body.query, body.type, body.sources)
+
+    @app.get("/sources", response_model=List[SourceInfo], dependencies=protected)
+    def sources(service=Depends(get_search_service)):
+        return service.registry.info()
 
     return app
 

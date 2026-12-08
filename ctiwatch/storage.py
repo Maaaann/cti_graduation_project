@@ -92,6 +92,7 @@ class Storage:
         raise NotImplementedError("Searching and the API need STORAGE_BACKEND=mongo in .env")
 
     list_threats = get_threat = latest_leaks = find_by_cve = stats = _needs_mongo
+    find_by_indicator = search_text = _needs_mongo
 
     # -- collector state -------------------------------------------------
     def load_state(self):
@@ -309,6 +310,40 @@ class MongoStorage:
         result = self._paged(query, SORTS["newest"], page, page_size)
         result["cve"] = cve
         return result
+
+    # search type -> the IOC types stored in the database that it should match
+    INDICATOR_TYPES = {
+        "email": ["email"],
+        "domain": ["domain", "onion_domain"],
+        "ip": ["ipv4", "ipv6"],
+        "cve": ["cve"],
+        "hash": ["md5", "sha1", "sha256"],
+    }
+    TEXT_FIELDS = ("message_clean", "message_raw")
+    MAX_TEXT_WORDS = 5
+
+    def find_by_indicator(self, search_type, value, page=1, page_size=DEFAULT_PAGE_SIZE):
+        """Exact match on an extracted IOC (email, domain, ip, cve, hash)."""
+        ioc_types = self.INDICATOR_TYPES.get(search_type)
+        if not ioc_types:
+            raise ValueError(f"indicator search does not support type '{search_type}'")
+        value = self._clean_str("value", value)
+        if not value:
+            raise ValueError("value is empty")
+        query = {"iocs": {"$elemMatch": {"type": {"$in": ioc_types}, "value": value}}}
+        return self._paged(query, SORTS["newest"], page, page_size)
+
+    def search_text(self, text, field="message_clean", page=1, page_size=DEFAULT_PAGE_SIZE):
+        """Every word must appear (case-insensitive). Words are escaped, so they are
+        plain text and can never act as a regex or a MongoDB operator."""
+        if field not in self.TEXT_FIELDS:
+            raise ValueError("unsupported text field")
+        text = self._clean_str("text", text)
+        words = (text or "").split()[:self.MAX_TEXT_WORDS]
+        if not words:
+            raise ValueError("text is empty")
+        query = {"$and": [{field: {"$regex": re.escape(w), "$options": "i"}} for w in words]}
+        return self._paged(query, SORTS["newest"], page, page_size)
 
     def stats(self, days=7):
         days = min(max(1, int(days)), 90)

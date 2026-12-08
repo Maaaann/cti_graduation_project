@@ -4,15 +4,29 @@
     python -m venv venv
     venv\Scripts\activate            (Windows)   |   source venv/bin/activate (Mac/Linux)
     pip install -r requirements.txt
-    copy .env.example .env           then put your API_ID and API_HASH in .env
+    pip install -r requirements-dev.txt          (needed to run MongoDB and API tests)
+    copy .env.example .env                       then fill in TELEGRAM_API_ID, TELEGRAM_API_HASH, STORAGE_BACKEND=mongo, API_KEY
     add channel usernames to channels.txt
 
 ## Run
-    python run_collector.py          live collection + automatic processing (Ctrl+C to stop)
-    python run_batch.py              re-process data already collected (--reset to rebuild)
-    python -m unittest -v            run all tests
+    python scripts/login_qr.py                   log in to Telegram by QR code (first time)
+    python run_collector.py                      live collection + automatic processing (Ctrl+C to stop)
+    python run_batch.py                          re-process raw data (--reset to rebuild)
+    python scripts/migrate_files_to_mongo.py     copy raw JSONL files into MongoDB
+    python run_api.py                            start the API at http://127.0.0.1:8000/docs
+    python -m unittest                           run all tests (inside the activated venv)
+
+## API endpoints (header: `X-API-Key`)
+    GET  /health             server check (no key required)
+    GET  /threats            list threats with filters, sorting and pagination
+    GET  /threats/{id}       one threat in full
+    GET  /leaks/latest       newest credential / data leaks
+    GET  /cve/{cve_id}       threats mentioning a CVE
+    GET  /stats              summary counts for the dashboard
+    GET  /sources            registered search sources and their status
+    POST /search             unified search across local and opt-in external sources
 
 ## Data flow
-    Telegram -> data/raw/telegram.jsonl            (untouched originals)
-             -> Pipeline: clean -> dedupe -> IOCs -> classify -> risk (Step 6)
-             -> data/processed/processed.jsonl     (dashboard reads this; MongoDB )
+    Telegram -> raw storage (JSONL or MongoDB raw_messages, untouched)
+             -> Pipeline: clean -> dedupe -> IOCs -> classify -> risk score
+             -> MongoDB threats -> FastAPI -> Unified Search / Dashboard
