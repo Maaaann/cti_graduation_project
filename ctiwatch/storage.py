@@ -93,6 +93,7 @@ class Storage:
 
     list_threats = get_threat = latest_leaks = find_by_cve = stats = _needs_mongo
     find_by_indicator = search_text = _needs_mongo
+    get_provider_record = upsert_provider_record = _needs_mongo
 
     # -- collector state -------------------------------------------------
     def load_state(self):
@@ -134,6 +135,7 @@ class MongoStorage:
         self.raw = self.db["raw_messages"]
         self.processed = self.db["threats"]
         self.state = self.db["collector_state"]
+        self.provider_records = self.db["provider_records"]
         self._ensure_indexes()
 
     def _ensure_indexes(self):
@@ -143,6 +145,12 @@ class MongoStorage:
         self.processed.create_index([("collected_at_dt", -1)])
         self.processed.create_index([("risk_score", -1)])
         self.processed.create_index([("iocs.type", 1), ("iocs.value", 1)])   # IOC and CVE lookups
+        self.provider_records.create_index(
+            [("source", 1), ("record_type", 1), ("external_id", 1)], unique=True
+        )
+        self.provider_records.create_index("threat_actor")
+        self.provider_records.create_index("country_code")
+        self.provider_records.create_index([("discovered_at", -1)])
 
     # -- raw -------------------------------------------------------------
     @staticmethod
@@ -378,6 +386,63 @@ class MongoStorage:
             "by_channel": count_by("channel"),
             "per_day": [{"date": d, "count": c} for d, c in per_day.items()],
         }
+
+    # ======================================================================
+    # External provider cache-aside records (e.g. Ransomware.live)
+    # ======================================================================
+    @classmethod
+    def _provider_id(cls, source, record_type, external_id):
+        src = cls._clean_str("source", source)
+        rtype = cls._clean_str("record_type", record_type)
+        ext_id = cls._clean_str("external_id", external_id)
+        if not src or not rtype or not ext_id:
+            raise ValueError("source, record_type, and external_id are required")
+        return f"{src}:{rtype}:{ext_id}"
+
+    def get_provider_record(self, source, record_type, external_id):
+        """Cache-aside lookup by composite key (source, record_type, external_id)."""
+        doc_id = self._provider_id(source, record_type, external_id)
+        doc = self.provider_records.find_one({"_id": doc_id})
+        if doc is None:
+            return None
+        doc = dict(doc)
+        doc.pop("_id", None)
+        return doc
+
+    def upsert_provider_record(self, record):
+        """
+        Idempotent upsert for an external provider record.
+        Uses a deterministic composite _id so re-polling never creates duplicates,
+        and preserves existing ml_metadata labels on subsequent upserts.
+        """
+        source = self._clean_str("source", record.get("source"))
+        record_type = self._clean_str("record_type", record.get("record_type"))
+        external_id = self._clean_str("external_id", record.get("external_id"))
+        doc_id = self._provider_id(source, record_type, external_id)
+
+        ml_metadata = record.get("ml_metadata") or {
+            "ml_labels": [],
+            "reviewed": False,
+            "dataset_ready": True,
+        }
+        payload_fields = {
+            "source": source,
+            "record_type": record_type,
+            "external_id": external_id,
+            "threat_actor": record.get("threat_actor") or "",
+            "target_name": record.get("target_name") or "",
+            "country_code": (record.get("country_code") or "").upper(),
+            "discovered_at": record.get("discovered_at") or "",
+            "fetched_at": record.get("fetched_at") or datetime.now(timezone.utc).isoformat(),
+            "searchable_text": record.get("searchable_text") or "",
+            "raw_payload": record.get("raw_payload") if record.get("raw_payload") is not None else {},
+        }
+        self.provider_records.update_one(
+            {"_id": doc_id},
+            {"$set": payload_fields, "$setOnInsert": {"ml_metadata": dict(ml_metadata)}},
+            upsert=True,
+        )
+        return self.get_provider_record(source, record_type, external_id)
 
 
 def get_storage():

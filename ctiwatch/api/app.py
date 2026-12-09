@@ -26,6 +26,7 @@ from fastapi.security import APIKeyHeader
 from ctiwatch import config
 from ctiwatch.search.local import LocalSource
 from ctiwatch.search.models import SearchRequest, SearchResponse, SourceInfo
+from ctiwatch.search.ransomware_live import RansomwareLiveSource
 from ctiwatch.search.registry import Registry
 from ctiwatch.search.service import SearchService
 from ctiwatch.storage import get_storage
@@ -56,8 +57,10 @@ def create_app(store=None, api_key=None, registry=None):
         if holder["search"] is None:
             reg = registry
             if reg is None:
+                store_obj = get_store()
                 reg = Registry()
-                reg.register(LocalSource(get_store()))
+                reg.register(LocalSource(store_obj))
+                reg.register(RansomwareLiveSource(store_obj))
             holder["search"] = SearchService(reg)
         return holder["search"]
 
