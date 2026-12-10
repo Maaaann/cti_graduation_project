@@ -15,7 +15,6 @@ composite key (source + record_type + external_id), untouched `raw_payload`, and
 """
 import asyncio
 import hashlib
-import html
 import logging
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -27,18 +26,13 @@ from ctiwatch import config
 from ctiwatch.cleaner import clean_text
 from ctiwatch.dates import parse_date
 from ctiwatch.search.models import ResultCard
-from ctiwatch.search.sources import Source, SourceError
+from ctiwatch.search.sources import Source, SourceError, sanitize_for_html
 
 log = logging.getLogger(__name__)
 
 SOURCE_NAME = "ransomware_live"
 DEFAULT_HTTP_TIMEOUT = 15.0
 MAX_SEARCH_RESULTS = 20
-
-
-def sanitize_for_html(text: Optional[str]) -> str:
-    """Escape raw provider text before displaying it in any HTML frontend (XSS protection)."""
-    return html.escape(str(text or ""), quote=True)
 
 
 def _encode_segment(name: str, value: str) -> str:

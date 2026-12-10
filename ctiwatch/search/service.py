@@ -18,7 +18,7 @@ from ctiwatch.search.sources import SourceError
 
 log = logging.getLogger(__name__)
 
-DEFAULT_TIMEOUT_SECONDS = 8.0
+DEFAULT_TIMEOUT_SECONDS = 36.0   # just above FireIntel's 35s httpx timeout
 
 
 class SearchService:

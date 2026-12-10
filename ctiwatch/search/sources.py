@@ -13,9 +13,15 @@ To add a new platform later (HIBP, Hudson Rock ...), write ONE class like this:
 then register it (registry.py, next step). Nothing else in the project changes.
 """
 from abc import ABC, abstractmethod
-from typing import List
+import html
+from typing import List, Optional
 
 from ctiwatch.search.models import ResultCard, SourceInfo
+
+
+def sanitize_for_html(text: Optional[str]) -> str:
+    """Escape raw provider text before displaying it in any HTML frontend (XSS protection)."""
+    return html.escape(str(text or ""), quote=True)
 
 
 class SourceError(Exception):

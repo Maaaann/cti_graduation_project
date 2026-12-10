@@ -1,0 +1,1486 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "FireIntel API",
+    "description": "FireIntel API - Threat Intelligence and InfoStealer Log Lookup Platform\n\nSearch through breach databases, analyze stealer logs, and access comprehensive threat intelligence data.\n\nAll endpoints (except `/health`) require authentication via API key in the `X-API-Key` header.\n\n## Rate Limits\nRate limits are tier-based:\n- Free: Limited requests per minute\n- Lite/Pro/Max: Higher limits\n\n## Credits\nMost search operations cost 1 credit per request. Check your credit balance in your account.\n\n## Data Masking\nFree tier users see masked data (partial emails, masked passwords, masked IDs). Premium tiers see full data.\n\n## Tier Access\n- **Free**: Basic search with masked results\n- **Lite**: Basic search with full results\n- **Pro**: Basic search with full results\n- **Max**: + Cookies domain search\n",
+    "version": "2.0.0",
+    "contact": {
+      "name": "FireIntel Support",
+      "url": "https://fireintel.net"
+    },
+    "license": {
+      "name": "Proprietary"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.fireintel.net",
+      "description": "Production server"
+    }
+  ],
+  "tags": [
+    {
+      "name": "Health",
+      "description": "System health and status"
+    },
+    {
+      "name": "Search",
+      "description": "Search through breach databases and stealer logs"
+    },
+    {
+      "name": "File Search",
+      "description": "Search inside S3 file contents"
+    },
+    {
+      "name": "Files",
+      "description": "File management and download"
+    },
+    {
+      "name": "Machine Info",
+      "description": "Machine information endpoints"
+    },
+    {
+      "name": "Cookies",
+      "description": "Browser cookies endpoints"
+    },
+    {
+      "name": "Credit Cards",
+      "description": "Credit card data endpoints"
+    },
+    {
+      "name": "AI Analysis",
+      "description": "AI-powered threat analysis"
+    },
+    {
+      "name": "Social Analysis",
+      "description": "Social media account analysis"
+    },
+    {
+      "name": "Gift Codes"
+    }
+  ],
+  "paths": {
+    "/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Health Check",
+        "description": "Returns server status, timestamp, and uptime. No authentication required.",
+        "operationId": "healthCheck",
+        "responses": {
+          "200": {
+            "description": "Server is healthy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "example": "ok"
+                    },
+                    "timestamp": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "uptime": {
+                      "type": "number",
+                      "example": 12345.67
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search": {
+      "post": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Search Data",
+        "description": "Search logs by email, password, URL, system ID, and more. Supports wildcard and regex patterns.\n\n**Search Types:**\n- Credential: `email`, `password`, `url`, `username`, `login`, `emaildomain`, `phone`, `name`, `app`, `filecontent`, `file`\n- Identity: `systemid`, `logid`, `sourcedb`, `source`, `ip`\n- Machine: `stealer`, `stealer_family`, `country`, `hwid`, `computer_name`, `hostname`, `os`\n\n**Search Modes:**\n- Default: Partial match (contains)\n- Wildcard: Use * for any characters, ? for single character\n- Regex: Use full regex patterns\n\n**Cross-index Filters:**\n- `stealer_family`: Filter by stealer family (e.g. \"RedLine\", [\"RedLine\",\"Raccoon\"])\n- `country`: Filter by victim country code (e.g. \"US\", [\"US\",\"GB\"]) — Max tier only\n- `dateFrom` / `dateTo`: Date range filter (ISO format)\n- `source_db`: Filter by source database\n\n**Cost:** 1 credit per search\n",
+        "operationId": "search",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SearchRequest"
+              },
+              "examples": {
+                "basic": {
+                  "summary": "Basic Email Search",
+                  "value": {
+                    "type": "email",
+                    "query": "test@example.com",
+                    "page": 1,
+                    "pageSize": 100
+                  }
+                },
+                "wildcard": {
+                  "summary": "Wildcard Search",
+                  "value": {
+                    "type": "email",
+                    "query": "*@gmail.com",
+                    "wildcard": true,
+                    "pageSize": 100
+                  }
+                },
+                "regex": {
+                  "summary": "Regex Search",
+                  "value": {
+                    "type": "email",
+                    "query": "^test.*@.*\\.com$",
+                    "regex": true,
+                    "pageSize": 100
+                  }
+                },
+                "fullLog": {
+                  "summary": "Full Log Mode",
+                  "value": {
+                    "type": "email",
+                    "query": "test@example.com",
+                    "full_log": true,
+                    "pageSize": 100
+                  }
+                },
+                "crossFilter": {
+                  "summary": "Cross-index Filter",
+                  "value": {
+                    "type": "email",
+                    "query": "test@example.com",
+                    "stealer_family": "RedLine",
+                    "country": "US"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Search successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "$ref": "#/components/responses/InsufficientCredits"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/search/log/{logId}": {
+      "get": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Get Log by ID",
+        "description": "Retrieve all data associated with a log ID (UUID), including credentials, machine info, cookies, credit cards, autofill, wallets, app credentials, and browser history.",
+        "operationId": "getLogById",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "logId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Log ID (UUID)",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Log data retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogDataResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/search/log/{logId}/machine-info": {
+      "get": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Get Machine Info by Log ID",
+        "description": "Get machine information for a specific log ID. Only available for stealer logs (combo logs do not have machine info).",
+        "operationId": "getMachineInfoByLogId",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "logId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Log ID (UUID)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Machine info retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/search/bulk": {
+      "post": {
+        "tags": [
+          "Search"
+        ],
+        "summary": "Bulk Search",
+        "description": "Batch multiple search queries in a single request. Max 10 queries. Costs 1 credit per query.",
+        "operationId": "bulkSearch",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkSearchRequest"
+              },
+              "examples": {
+                "basic": {
+                  "summary": "Two Email Searches",
+                  "value": {
+                    "queries": [
+                      {
+                        "type": "email",
+                        "query": "user1@example.com"
+                      },
+                      {
+                        "type": "email",
+                        "query": "user2@example.com",
+                        "wildcard": true
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Bulk search successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "402": {
+            "$ref": "#/components/responses/InsufficientCredits"
+          }
+        }
+      }
+    },
+    "/file/search": {
+      "post": {
+        "tags": [
+          "File Search"
+        ],
+        "summary": "Search File Contents",
+        "description": "Search inside S3 file contents. Searches through all files across all log_ids.\n\n**Features:**\n- Batch processes all files in parallel\n- Returns content snippets with context around matches\n- Supports regex patterns\n- Supports up to 500 log_ids and 10,000 results\n\n**Cost:** 1 credit per search\n",
+        "operationId": "searchFileContents",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FileSearchRequest"
+              },
+              "examples": {
+                "basic": {
+                  "summary": "Basic File Search",
+                  "value": {
+                    "query": "password",
+                    "page": 1,
+                    "pageSize": 20
+                  }
+                },
+                "specificLog": {
+                  "summary": "Search in Specific Log",
+                  "value": {
+                    "query": "api_key",
+                    "filters": {
+                      "log_id": "550e8400-e29b-41d4-a716-446655440000"
+                    }
+                  }
+                },
+                "regex": {
+                  "summary": "Regex Pattern",
+                  "value": {
+                    "query": "\\d{4}-\\d{4}-\\d{4}-\\d{4}",
+                    "regex": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "File search successful",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileSearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "402": {
+            "$ref": "#/components/responses/InsufficientCredits"
+          }
+        }
+      }
+    },
+    "/files/{uuid}/list": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "List Files",
+        "description": "List all files for a machine UUID. Premium feature — free tier users are blocked.",
+        "operationId": "listFiles",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File list retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/files/{uuid}/download": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Download Single File",
+        "description": "Download a single file directly. Use URL encoding for file paths with spaces.",
+        "operationId": "downloadFile",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          },
+          {
+            "name": "file",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "File path (URL encoded)",
+            "example": "All%20Passwords.txt"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File download",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/files/{uuid}/download-zip": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Download All Files as ZIP",
+        "description": "Download all files for a machine UUID as a ZIP archive.",
+        "operationId": "downloadZip",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ZIP file download",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/files/{uuid}/file-tree": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Get File Tree",
+        "description": "Get file tree structure from MongoDB machine_info.",
+        "operationId": "getFileTree",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File tree retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/machineinfo": {
+      "get": {
+        "tags": [
+          "Machine Info"
+        ],
+        "summary": "Get Machine Info",
+        "description": "Get machine information by UUID (log_id).",
+        "operationId": "getMachineInfo",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Machine info retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cookies": {
+      "get": {
+        "tags": [
+          "Cookies"
+        ],
+        "summary": "Get Cookies",
+        "description": "Get all cookies associated with a machine UUID (log_id).",
+        "operationId": "getCookies",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cookies retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/cookies/domain": {
+      "post": {
+        "tags": [
+          "Cookies"
+        ],
+        "summary": "Search Cookies by Domain",
+        "description": "Search cookies by exact domain match (no subdomains). Max tier only.\n\nOptional `names` array filters results to only cookies with matching names.",
+        "operationId": "searchCookiesByDomain",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "domain"
+                ],
+                "properties": {
+                  "domain": {
+                    "type": "string",
+                    "description": "Domain to search",
+                    "example": "example.com"
+                  },
+                  "names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Optional cookie name filter",
+                    "example": [
+                      "session_id",
+                      "PHPSESSID"
+                    ]
+                  },
+                  "page": {
+                    "type": "integer",
+                    "default": 1
+                  },
+                  "pageSize": {
+                    "type": "integer",
+                    "default": 50,
+                    "maximum": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cookies retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/ccard": {
+      "get": {
+        "tags": [
+          "Credit Cards"
+        ],
+        "summary": "Get Credit Cards",
+        "description": "Get all credit cards associated with a machine UUID (log_id).",
+        "operationId": "getCreditCards",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Credit cards retrieved successfully",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ai/analysis": {
+      "get": {
+        "tags": [
+          "AI Analysis"
+        ],
+        "summary": "AI Infection Analysis",
+        "description": "Analyze browser history, cookies, and log data using AI to identify the infection source and infection flow.",
+        "operationId": "getAIAnalysis",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id) to analyze"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Analysis completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analyze": {
+      "get": {
+        "tags": [
+          "Social Analysis"
+        ],
+        "summary": "Analyze Social Accounts",
+        "description": "Analyze social media accounts for a log ID.",
+        "operationId": "analyzeSocialAccounts",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Analysis completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analyze/platforms": {
+      "get": {
+        "tags": [
+          "Social Analysis"
+        ],
+        "summary": "Get Supported Platforms",
+        "description": "Get list of supported social media platforms for analysis.",
+        "operationId": "getPlatforms",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Platforms list",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analyze/batch": {
+      "post": {
+        "tags": [
+          "Social Analysis"
+        ],
+        "summary": "Batch Analyze Social Accounts",
+        "description": "Analyze social media accounts for multiple log IDs at once.",
+        "operationId": "batchAnalyzeSocialAccounts",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "uuids"
+                ],
+                "properties": {
+                  "uuids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Array of machine UUIDs"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Batch analysis completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/analyze/summary": {
+      "get": {
+        "tags": [
+          "Social Analysis"
+        ],
+        "summary": "Get Social Accounts Summary",
+        "description": "Get a quick summary of social accounts without a full scan.",
+        "operationId": "getSocialSummary",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Machine UUID (log_id)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Summary retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/gift-codes/redeem": {
+      "post": {
+        "tags": [
+          "Gift Codes"
+        ],
+        "summary": "Redeem Gift Code",
+        "description": "Redeem a gift code to upgrade your tier or add subscription days.",
+        "operationId": "redeemGiftCode",
+        "security": [
+          {
+            "ApiKeyAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "code"
+                ],
+                "properties": {
+                  "code": {
+                    "type": "string",
+                    "example": "GIFT-CODE-123"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Gift code redeemed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "ApiKeyAuth": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "API key for authentication"
+      }
+    },
+    "schemas": {
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "details": {
+            "type": "string"
+          }
+        }
+      },
+      "SearchRequest": {
+        "type": "object",
+        "required": [
+          "type",
+          "query"
+        ],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "email",
+              "password",
+              "url",
+              "username",
+              "login",
+              "emaildomain",
+              "phone",
+              "name",
+              "app",
+              "filecontent",
+              "file",
+              "systemid",
+              "logid",
+              "sourcedb",
+              "source",
+              "ip",
+              "stealer",
+              "stealer_family",
+              "country",
+              "hwid",
+              "computer_name",
+              "hostname",
+              "os"
+            ],
+            "description": "Search type"
+          },
+          "query": {
+            "type": "string",
+            "description": "Search query value"
+          },
+          "page": {
+            "type": "integer",
+            "default": 1,
+            "minimum": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "default": 20,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "wildcard": {
+            "type": "boolean",
+            "default": false,
+            "description": "Enable wildcard matching (* for any chars, ? for single char)"
+          },
+          "regex": {
+            "type": "boolean",
+            "default": false,
+            "description": "Enable regex pattern matching"
+          },
+          "full_log": {
+            "type": "boolean",
+            "default": false,
+            "description": "Return full log data including all credentials and machine_info"
+          },
+          "dateFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Date range start (ISO format)"
+          },
+          "dateTo": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Date range end (ISO format)"
+          },
+          "source_db": {
+            "type": "string",
+            "description": "Filter by source database"
+          },
+          "stealer_family": {
+            "description": "Filter by stealer family (string or array)",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "country": {
+            "description": "Filter by victim country code (Max tier only)",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "filters": {
+            "type": "object",
+            "description": "Additional filters"
+          }
+        }
+      },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "total": {
+                "type": "integer"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pageSize": {
+                "type": "integer"
+              },
+              "cached": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      },
+      "LogDataResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "log_id": {
+                "type": "string"
+              },
+              "credentials": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "machine_info": {
+                "type": "object"
+              },
+              "cookies": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "credit_cards": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "autofill": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "crypto_wallets": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "app_credentials": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              },
+              "browser_history": {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "SuccessResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "data": {
+            "type": "object"
+          }
+        }
+      },
+      "BulkSearchRequest": {
+        "type": "object",
+        "required": [
+          "queries"
+        ],
+        "properties": {
+          "queries": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "query"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "query": {
+                  "type": "string"
+                },
+                "pageSize": {
+                  "type": "integer",
+                  "maximum": 100
+                },
+                "wildcard": {
+                  "type": "boolean"
+                },
+                "regex": {
+                  "type": "boolean"
+                },
+                "dateFrom": {
+                  "type": "string"
+                },
+                "dateTo": {
+                  "type": "string"
+                },
+                "source_db": {
+                  "type": "string"
+                },
+                "stealer_family": {
+                  "type": "string"
+                },
+                "country": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "FileSearchRequest": {
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "page": {
+            "type": "integer",
+            "default": 1
+          },
+          "pageSize": {
+            "type": "integer",
+            "default": 20
+          },
+          "filters": {
+            "type": "object",
+            "properties": {
+              "log_id": {
+                "oneOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            }
+          },
+          "regex": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "FileSearchResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "results": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "log_id": {
+                      "type": "string"
+                    },
+                    "file_path": {
+                      "type": "string"
+                    },
+                    "file_name": {
+                      "type": "string"
+                    },
+                    "content_snippet": {
+                      "type": "string"
+                    },
+                    "match_line": {
+                      "type": "integer"
+                    },
+                    "file_size": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              },
+              "total": {
+                "type": "integer"
+              },
+              "page": {
+                "type": "integer"
+              },
+              "pageSize": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      },
+      "PaginatedResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "pageSize": {
+            "type": "integer"
+          },
+          "totalPages": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "Bad request - invalid parameters",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": "Type and query are required"
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "Unauthorized - invalid or missing API key",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": "Unauthorized"
+            }
+          }
+        }
+      },
+      "Forbidden": {
+        "description": "Forbidden - access denied, tier restriction, or license expired",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": "This feature is not available for your tier"
+            }
+          }
+        }
+      },
+      "InsufficientCredits": {
+        "description": "Insufficient credits",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": "Insufficient credits. 1 credit required per search."
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "Resource not found",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "error": "Not found"
+            }
+          }
+        }
+      }
+    }
+  }
+}

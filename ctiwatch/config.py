@@ -37,6 +37,8 @@ API_PORT = int(os.getenv("API_PORT", "8000"))
 # External providers (opt-in search sources)
 RANSOMWARE_LIVE_API_KEY = os.getenv("RANSOMWARE_LIVE_API_KEY")
 RANSOMWARE_LIVE_BASE_URL = os.getenv("RANSOMWARE_LIVE_BASE_URL", "https://api-pro.ransomware.live").rstrip("/")
+FIREINTEL_API_KEY = os.getenv("FIREINTEL_API_KEY")
+FIREINTEL_BASE_URL = os.getenv("FIREINTEL_BASE_URL", "https://api.fireintel.net").rstrip("/")
 
 # Collector behaviour
 COLLECT_INTERVAL_SECONDS = int(os.getenv("COLLECT_INTERVAL_SECONDS", "600"))

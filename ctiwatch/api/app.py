@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 
 from ctiwatch import config
+from ctiwatch.search.fireintel import FireIntelSource
 from ctiwatch.search.local import LocalSource
 from ctiwatch.search.models import SearchRequest, SearchResponse, SourceInfo
 from ctiwatch.search.ransomware_live import RansomwareLiveSource
@@ -61,6 +62,7 @@ def create_app(store=None, api_key=None, registry=None):
                 reg = Registry()
                 reg.register(LocalSource(store_obj))
                 reg.register(RansomwareLiveSource(store_obj))
+                reg.register(FireIntelSource(store_obj))
             holder["search"] = SearchService(reg)
         return holder["search"]
 

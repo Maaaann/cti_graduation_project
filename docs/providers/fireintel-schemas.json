@@ -1,0 +1,206 @@
+{
+  "Breaches": {
+    "PII": {
+      "Identity": [
+        "name",
+        "other_names",
+        "spouse_name",
+        "parent_or_guardian_name",
+        "username",
+        "userid",
+        "birthdate",
+        "bio_signature"
+      ],
+      "Contact & Location": [
+        "address",
+        "billing_address",
+        "shipping_address",
+        "other_addresses",
+        "email",
+        "email_domain",
+        "phone",
+        "ip_address",
+        "other_ip_addresses",
+        "user_agent_string"
+      ],
+      "Financial": [
+        "bankaccount",
+        "creditcard",
+        "wallet_crypto",
+        "billing_name",
+        "shipping_name"
+      ],
+      "Authentication": [
+        "password",
+        "hashed_password",
+        "salt"
+      ],
+      "Government & Official IDs": [
+        "ssn",
+        "cpf",
+        "dl_license",
+        "passport",
+        "nationalidnumber",
+        "taxid",
+        "vin",
+        "license_plate"
+      ],
+      "Miscellaneous": [
+        "company",
+        "other_fields",
+        "profiles"
+      ]
+    },
+    "Social Media": [
+      "aim_userid",
+      "aim_username",
+      "apple_userid",
+      "battlenet_username",
+      "discord_userid",
+      "discord_username",
+      "facebook_name",
+      "facebook_userid",
+      "facebook_username",
+      "flattr_username",
+      "flickr_userid",
+      "flickr_username",
+      "github_username",
+      "google_name",
+      "google_userid",
+      "google_username",
+      "icq_userid",
+      "instagram_userid",
+      "instagram_username",
+      "leagueoflegends_username",
+      "linkedin_username",
+      "mailru_userid",
+      "msn_username",
+      "ok_userid",
+      "pinterest_username",
+      "qq_userid",
+      "reddit_username",
+      "roblox_userid",
+      "roblox_username",
+      "skype_userid",
+      "skype_username",
+      "snapchat_username",
+      "spotify_username",
+      "steam_userid",
+      "steam_username",
+      "telegram_userid",
+      "telegram_username",
+      "tiktok_username",
+      "twitch_userid",
+      "twitch_username",
+      "twitter_userid",
+      "twitter_username",
+      "vk_name",
+      "vk_userid",
+      "vk_username",
+      "weibo_userid",
+      "xbox_userid",
+      "xbox_username",
+      "yim_username",
+      "youtube_userid",
+      "youtube_username"
+    ],
+    "Record Metadata": [
+      "database",
+      "date_added",
+      "docid",
+      "filename"
+    ]
+  },
+  "Stealers": {
+    "Credentials": [
+      "credentials.app",
+      "credentials.application",
+      "credentials.date",
+      "credentials.email_domain",
+      "credentials.email_login",
+      "credentials.host",
+      "credentials.ip",
+      "credentials.other",
+      "credentials.password",
+      "credentials.url",
+      "credentials.username_login"
+    ],
+    "Autofills": [
+      "autofills.account_name",
+      "autofills.account_number",
+      "autofills.address",
+      "autofills.birthdate",
+      "autofills.card_number",
+      "autofills.cpf",
+      "autofills.cvv",
+      "autofills.email",
+      "autofills.first_name",
+      "autofills.last_name",
+      "autofills.name",
+      "autofills.password",
+      "autofills.phone",
+      "autofills.ssn",
+      "autofills.username",
+      "autofills.wallet_addresses"
+    ],
+    "Financial Info": [
+      "crypto_wallets",
+      "credit_card.card_number",
+      "credit_card.card_type",
+      "credit_card.expiration",
+      "credit_card.expiration_month",
+      "credit_card.expiration_year",
+      "credit_card.holder"
+    ],
+    "System & Machine Info": [
+      "sys_info.computer_name",
+      "sys_info.country",
+      "sys_info.date",
+      "sys_info.hwid",
+      "sys_info.id",
+      "sys_info.ip",
+      "sys_info.log_stealer",
+      "sys_info.username",
+      "installed_software.browsers",
+      "installed_software.software",
+      "history"
+    ],
+    "Social Media": [
+      "social_media.battle_net.BA-tassadar",
+      "social_media.battle_net.BA-tassadar-login.key",
+      "social_media.battle_net.login.key",
+      "social_media.battle_net.passwords",
+      "social_media.battle_net.web.id",
+      "social_media.facebook.facebook_name",
+      "social_media.facebook.facebook_userid",
+      "social_media.instagram_userid",
+      "social_media.steam.name",
+      "social_media.steam.steam_userid",
+      "social_media.steam.username",
+      "social_media.tiktok_userid",
+      "social_media.twitter_userid"
+    ],
+    "Aggregate & Metadata Fields": [
+      "all_email_domains",
+      "all_emails",
+      "all_names",
+      "all_usernames",
+      "date_added",
+      "zip_name"
+    ]
+  },
+  "Database Catalog": {
+    "Fields": [
+      "Databasename",
+      "Databasetype",
+      "Compromised Date",
+      "Number of Records",
+      "Domain",
+      "Leaked Data",
+      "Database Description",
+      "Notes",
+      "Upload Date",
+      "Modified Date"
+    ]
+  }
+}
