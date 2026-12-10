@@ -30,6 +30,7 @@ from ctiwatch.search.models import SearchRequest, SearchResponse, SourceInfo
 from ctiwatch.search.ransomware_live import RansomwareLiveSource
 from ctiwatch.search.registry import Registry
 from ctiwatch.search.service import SearchService
+from ctiwatch.search.xposedornot import XposedOrNotSource
 from ctiwatch.storage import get_storage
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -63,6 +64,7 @@ def create_app(store=None, api_key=None, registry=None):
                 reg.register(LocalSource(store_obj))
                 reg.register(RansomwareLiveSource(store_obj))
                 reg.register(FireIntelSource(store_obj))
+                reg.register(XposedOrNotSource(store_obj))
             holder["search"] = SearchService(reg)
         return holder["search"]
 

@@ -93,7 +93,7 @@ class Storage:
 
     list_threats = get_threat = latest_leaks = find_by_cve = stats = _needs_mongo
     find_by_indicator = search_text = _needs_mongo
-    get_provider_record = upsert_provider_record = _needs_mongo
+    get_provider_record = upsert_provider_record = find_provider_records = _needs_mongo
 
     # -- collector state -------------------------------------------------
     def load_state(self):
@@ -148,6 +148,7 @@ class MongoStorage:
         self.provider_records.create_index(
             [("source", 1), ("record_type", 1), ("external_id", 1)], unique=True
         )
+        self.provider_records.create_index([("source", 1), ("record_type", 1), ("target_name", 1)])
         self.provider_records.create_index("threat_actor")
         self.provider_records.create_index("country_code")
         self.provider_records.create_index([("discovered_at", -1)])
@@ -408,6 +409,24 @@ class MongoStorage:
         doc = dict(doc)
         doc.pop("_id", None)
         return doc
+
+    def find_provider_records(self, source, record_type, target_name=None, limit=50):
+        """Find cached provider records by source, record_type, and optional exact target_name."""
+        src = self._clean_str("source", source)
+        rtype = self._clean_str("record_type", record_type)
+        if not src or not rtype:
+            raise ValueError("source and record_type are required")
+        query = {"source": src, "record_type": rtype}
+        target = self._clean_str("target_name", target_name)
+        if target:
+            query["target_name"] = target
+        limit = min(max(1, int(limit)), MAX_PAGE_SIZE)
+        docs = []
+        for doc in self.provider_records.find(query).sort("discovered_at", -1).limit(limit):
+            item = dict(doc)
+            item.pop("_id", None)
+            docs.append(item)
+        return docs
 
     def upsert_provider_record(self, record):
         """

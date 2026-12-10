@@ -39,6 +39,8 @@ RANSOMWARE_LIVE_API_KEY = os.getenv("RANSOMWARE_LIVE_API_KEY")
 RANSOMWARE_LIVE_BASE_URL = os.getenv("RANSOMWARE_LIVE_BASE_URL", "https://api-pro.ransomware.live").rstrip("/")
 FIREINTEL_API_KEY = os.getenv("FIREINTEL_API_KEY")
 FIREINTEL_BASE_URL = os.getenv("FIREINTEL_BASE_URL", "https://api.fireintel.net").rstrip("/")
+XPOSEDORNOT_API_KEY = os.getenv("XPOSEDORNOT_API_KEY")       # optional (public endpoints need no key)
+XPOSEDORNOT_BASE_URL = os.getenv("XPOSEDORNOT_BASE_URL", "https://api.xposedornot.com").rstrip("/")
 
 # Collector behaviour
 COLLECT_INTERVAL_SECONDS = int(os.getenv("COLLECT_INTERVAL_SECONDS", "600"))
