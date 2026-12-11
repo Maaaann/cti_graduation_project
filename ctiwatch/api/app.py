@@ -24,6 +24,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 
 from ctiwatch import config
+from ctiwatch.search.circl_cve import CirclCveSource
 from ctiwatch.search.fireintel import FireIntelSource
 from ctiwatch.search.local import LocalSource
 from ctiwatch.search.models import SearchRequest, SearchResponse, SourceInfo
@@ -67,6 +68,7 @@ def create_app(store=None, api_key=None, registry=None):
                 reg.register(FireIntelSource(store_obj))
                 reg.register(XposedOrNotSource(store_obj))
                 reg.register(ThreatFoxSource(store_obj))
+                reg.register(CirclCveSource(store_obj))
             holder["search"] = SearchService(reg)
         return holder["search"]
 

@@ -43,6 +43,7 @@ XPOSEDORNOT_API_KEY = os.getenv("XPOSEDORNOT_API_KEY")       # optional (public 
 XPOSEDORNOT_BASE_URL = os.getenv("XPOSEDORNOT_BASE_URL", "https://api.xposedornot.com").rstrip("/")
 THREATFOX_AUTH_KEY = os.getenv("THREATFOX_AUTH_KEY")         # free abuse.ch Auth-Key header
 THREATFOX_API_URL = os.getenv("THREATFOX_API_URL", "https://threatfox-api.abuse.ch/api/v1/")
+CIRCL_CVE_BASE_URL = os.getenv("CIRCL_CVE_BASE_URL", "https://vulnerability.circl.lu/api").rstrip("/")
 
 # Collector behaviour
 COLLECT_INTERVAL_SECONDS = int(os.getenv("COLLECT_INTERVAL_SECONDS", "600"))
