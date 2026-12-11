@@ -41,6 +41,8 @@ FIREINTEL_API_KEY = os.getenv("FIREINTEL_API_KEY")
 FIREINTEL_BASE_URL = os.getenv("FIREINTEL_BASE_URL", "https://api.fireintel.net").rstrip("/")
 XPOSEDORNOT_API_KEY = os.getenv("XPOSEDORNOT_API_KEY")       # optional (public endpoints need no key)
 XPOSEDORNOT_BASE_URL = os.getenv("XPOSEDORNOT_BASE_URL", "https://api.xposedornot.com").rstrip("/")
+THREATFOX_AUTH_KEY = os.getenv("THREATFOX_AUTH_KEY")         # free abuse.ch Auth-Key header
+THREATFOX_API_URL = os.getenv("THREATFOX_API_URL", "https://threatfox-api.abuse.ch/api/v1/")
 
 # Collector behaviour
 COLLECT_INTERVAL_SECONDS = int(os.getenv("COLLECT_INTERVAL_SECONDS", "600"))
