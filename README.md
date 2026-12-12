@@ -13,7 +13,7 @@
     python run_collector.py                      live collection + automatic processing (Ctrl+C to stop)
     python run_batch.py                          re-process raw data (--reset to rebuild)
     python scripts/migrate_files_to_mongo.py     copy raw JSONL files into MongoDB
-    python run_api.py                            start the API at http://127.0.0.1:8000/docs
+    python run_api.py                            start Dashboard (http://127.0.0.1:8000) & API docs (/docs)
     python -m unittest                           run all tests (inside the activated venv)
 
 ## API endpoints (header: `X-API-Key`)

@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CTI-Watch — Threat Intelligence Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+            <path d="m9 12 2 2 4-4"></path>
+          </svg>
+        </div>
+        <div>
+          <span class="brand-name">CTI-WATCH</span>
+          <span class="brand-sub">THREAT INTELLIGENCE PLATFORM</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <nav class="nav-tabs" aria-label="Primary views">
+          <button class="nav-tab active" data-view="overview" type="button">Overview</button>
+          <button class="nav-tab" data-view="threats" type="button">Collected Threats</button>
+        </nav>
+        <div id="health-pill" class="status-pill checking">CHECKING</div>
+        <button id="open-key-btn" class="icon-btn" type="button" title="Configure API Key">API Key</button>
+      </div>
+    </header>
+
+    <!-- OVERVIEW VIEW -->
+    <main id="view-overview" class="view active">
+      <!-- Hero Search Card -->
+      <section class="panel hero-panel">
+        <div class="hero-header">
+          <div>
+            <h1>Threat Intelligence Overview</h1>
+            <p class="muted">Monitor threats. Investigate indicators. Stay informed.</p>
+          </div>
+          <span id="sources-summary" class="chip chip-muted">Loading sources...</span>
+        </div>
+
+        <form id="search-form" class="search-bar" autocomplete="off">
+          <select id="search-type" class="search-select" aria-label="Search type">
+            <option value="auto">Auto</option>
+            <option value="email">Email</option>
+            <option value="domain">Domain</option>
+            <option value="ip">IP</option>
+            <option value="cve">CVE</option>
+            <option value="hash">Hash</option>
+            <option value="username">Username</option>
+            <option value="text">Text</option>
+          </select>
+          <input
+            id="search-input"
+            class="search-input"
+            type="text"
+            placeholder="Search CVE, email, IP, domain, hash, or malware family..."
+            maxlength="200"
+            required
+          >
+          <button id="search-submit" class="btn-primary" type="submit">SEARCH</button>
+        </form>
+
+        <div class="source-bar">
+          <span class="source-bar-label">Sources:</span>
+          <div id="source-toggles" class="source-toggles"></div>
+        </div>
+
+        <!-- Live Search Results (hidden until a search runs) -->
+        <div id="search-results-wrap" class="search-results-wrap hidden">
+          <div class="results-header">
+            <div class="results-meta">
+              <strong id="results-title">Search Results</strong>
+              <div id="results-source-statuses" class="source-statuses"></div>
+            </div>
+            <button id="clear-results-btn" class="btn-ghost" type="button">Clear</button>
+          </div>
+          <div id="search-error" class="alert-error hidden"></div>
+          <div id="results-grid" class="results-grid"></div>
+        </div>
+      </section>
+
+      <!-- 3 KPI Stat Cards -->
+      <section class="kpi-grid" aria-label="Platform statistics">
+        <article class="kpi-card">
+          <span class="kpi-label">Threats</span>
+          <strong id="kpi-threats" class="kpi-value">—</strong>
+          <span id="kpi-threats-sub" class="kpi-sub">Collected</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Critical &amp; High</span>
+          <strong id="kpi-high-risk" class="kpi-value accent-text">—</strong>
+          <span id="kpi-high-risk-sub" class="kpi-sub">Risk level</span>
+        </article>
+        <article class="kpi-card">
+          <span class="kpi-label">Last 24h</span>
+          <strong id="kpi-24h" class="kpi-value">—</strong>
+          <span id="kpi-24h-sub" class="kpi-sub">Recent sightings</span>
+        </article>
+      </section>
+
+      <!-- Intelligence Feeds -->
+      <div class="section-heading">
+        <h2>Intelligence Feeds</h2>
+        <span class="muted small">Click any CVE or IOC to investigate</span>
+      </div>
+
+      <!-- 01 / Latest Ransomware Leaks -->
+      <section class="panel feed-panel">
+        <div class="feed-header">
+          <div>
+            <h3><span class="feed-num">01 /</span> Latest Ransomware &amp; Data Leaks</h3>
+            <p class="muted small">Victim claims · Threat actors · Discovery dates</p>
+          </div>
+          <span class="pill pill-danger">LIVE FEED</span>
+        </div>
+        <div id="feed-ransomware" class="feed-list">
+          <p class="empty-msg">Loading leaks...</p>
+        </div>
+      </section>
+
+      <!-- 02 / Latest CVEs & 03 / C2 IOC Feed -->
+      <div class="two-col">
+        <section class="panel feed-panel">
+          <div class="feed-header">
+            <div>
+              <h3><span class="feed-num">02 /</span> Latest CVEs</h3>
+              <p class="muted small">Vulnerability summary and CVSS severity</p>
+            </div>
+            <span class="pill pill-high">CVE 5.0</span>
+          </div>
+          <div id="feed-cves" class="feed-list">
+            <p class="empty-msg">Loading CVEs...</p>
+          </div>
+        </section>
+
+        <section class="panel feed-panel">
+          <div class="feed-header">
+            <div>
+              <h3><span class="feed-num">03 /</span> C2 IOC Feed</h3>
+              <p class="muted small">IP addresses · Domains · Malware families</p>
+            </div>
+            <span class="pill pill-info">INDICATORS</span>
+          </div>
+          <div id="feed-iocs" class="feed-list">
+            <p class="empty-msg">Loading indicators...</p>
+          </div>
+        </section>
+      </div>
+
+      <!-- Latest Intelligence News -->
+      <div class="section-heading">
+        <h2>Latest Intelligence News</h2>
+        <button id="refresh-news-btn" class="btn-ghost" type="button">Refresh News</button>
+      </div>
+
+      <section class="panel feed-panel">
+        <div class="feed-header">
+          <span class="pill pill-accent">THREAT NEWS</span>
+          <span class="muted small">The Hacker News · BleepingComputer · CISA</span>
+        </div>
+        <div id="feed-news" class="feed-list">
+          <p class="empty-msg">Loading cybersecurity headlines...</p>
+        </div>
+      </section>
+    </main>
+
+    <!-- COLLECTED THREATS VIEW -->
+    <main id="view-threats" class="view">
+      <section class="panel">
+        <div class="feed-header">
+          <div>
+            <h1>Collected Telegram Threats</h1>
+            <p class="muted small">Classified and risk-scored messages stored in MongoDB</p>
+          </div>
+          <div class="filters-row">
+            <select id="filter-category" class="filter-select" aria-label="Filter category">
+              <option value="">All Categories</option>
+              <option value="ransomware">Ransomware</option>
+              <option value="data_breach">Data Breach</option>
+              <option value="credential_leak">Credential Leak</option>
+              <option value="exploit_cve">Exploit / CVE</option>
+              <option value="irrelevant">Irrelevant</option>
+            </select>
+            <select id="filter-risk" class="filter-select" aria-label="Filter risk level">
+              <option value="">All Risk Levels</option>
+              <option value="CRITICAL">Critical</option>
+              <option value="HIGH">High</option>
+              <option value="MEDIUM">Medium</option>
+              <option value="LOW">Low</option>
+            </select>
+            <select id="filter-sort" class="filter-select" aria-label="Sort threats">
+              <option value="newest">Newest First</option>
+              <option value="risk">Highest Risk</option>
+              <option value="sightings">Most Sightings</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="threats-list" class="feed-list">
+          <p class="empty-msg">Loading collected threats...</p>
+        </div>
+
+        <div class="pagination">
+          <button id="prev-page-btn" class="btn-ghost" type="button" disabled>Previous</button>
+          <span id="page-info" class="muted small">Page 1</span>
+          <button id="next-page-btn" class="btn-ghost" type="button" disabled>Next</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      CTI-WATCH · AI-POWERED THREAT MONITORING &amp; TRIAGE PROTOTYPE · ARAB OPEN UNIVERSITY
+    </footer>
+  </div>
+
+  <!-- API Key Modal -->
+  <div id="key-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="key-modal-title">
+    <div class="modal-card">
+      <h3 id="key-modal-title">Connect to CTI-Watch API</h3>
+      <p class="muted small">Enter your <code>API_KEY</code> from <code>.env</code>. It is stored only in this browser tab's session storage.</p>
+      <div id="key-error" class="alert-error hidden"></div>
+      <form id="key-form" class="modal-form">
+        <input id="key-input" class="search-input" type="password" placeholder="Paste your X-API-Key..." required>
+        <div class="modal-actions">
+          <button id="cancel-key-btn" class="btn-ghost" type="button">Cancel</button>
+          <button class="btn-primary" type="submit">Connect</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Threat Detail Modal -->
+  <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+    <div class="modal-card modal-wide">
+      <div class="feed-header">
+        <div>
+          <h3 id="detail-title">Threat Details</h3>
+          <p id="detail-meta" class="muted small"></p>
+        </div>
+        <button id="close-detail-btn" class="btn-ghost" type="button">Close</button>
+      </div>
+      <div id="detail-body" class="detail-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

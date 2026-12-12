@@ -12,18 +12,22 @@ result. The real work (filters, sorting, pages, CVE lookup, stats) lives in stor
     GET /stats               numbers for the dashboard
     POST /search             one search, many sources (query goes in the JSON body)
     GET /sources             which search sources exist and are configured
+    GET /feeds/recent        overview feeds (ransomware, CVEs, C2 IOCs, cyber news)
 
 Every route except /health needs the header   X-API-Key: <your key from .env>
 Open http://127.0.0.1:8000/docs to try them in the browser.
 """
 import secrets
+from pathlib import Path as FilePath
 from typing import List, Literal, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Security
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import APIKeyHeader
+from fastapi.staticfiles import StaticFiles
 
 from ctiwatch import config
+from ctiwatch.feeds import get_dashboard_feeds
 from ctiwatch.search.circl_cve import CirclCveSource
 from ctiwatch.search.fireintel import FireIntelSource
 from ctiwatch.search.local import LocalSource
@@ -36,6 +40,7 @@ from ctiwatch.search.xposedornot import XposedOrNotSource
 from ctiwatch.storage import get_storage
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+WEB_DIR = FilePath(__file__).resolve().parent.parent / "web"
 
 
 def create_app(store=None, api_key=None, registry=None):
@@ -91,6 +96,13 @@ def create_app(store=None, api_key=None, registry=None):
         return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     # ---- routes ---------------------------------------------------------------------------
+    if WEB_DIR.exists():
+        app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+        @app.get("/", include_in_schema=False)
+        def dashboard():
+            return FileResponse(WEB_DIR / "index.html")
+
     @app.get("/health")
     def health():
         return {"status": "ok"}
@@ -140,6 +152,14 @@ def create_app(store=None, api_key=None, registry=None):
     @app.get("/sources", response_model=List[SourceInfo], dependencies=protected)
     def sources(service=Depends(get_search_service)):
         return service.registry.info()
+
+    @app.get("/feeds/recent", dependencies=protected)
+    def recent_feeds(
+        limit: int = Query(6, ge=1, le=20),
+        refresh_news: bool = Query(False, description="force a fresh RSS news fetch"),
+        store=Depends(get_store),
+    ):
+        return get_dashboard_feeds(store, limit=limit, refresh_news=refresh_news)
 
     return app
 
