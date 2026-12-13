@@ -81,7 +81,7 @@ class TelegramCollector:
 
     async def run_forever(self):
         client = TelegramClient(self.session, self.api_id, self.api_hash)
-        await client.start()           # asks for phone + code on the first run only
+        await client.start()           # asks for phone + code on the first run only OR Qr code
         log.info("Connected. Monitoring %d channels every %ds",
                  len(self.channels), self.interval)
         try:
