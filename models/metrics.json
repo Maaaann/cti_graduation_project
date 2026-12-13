@@ -1,0 +1,143 @@
+{
+  "total_samples": 821,
+  "train_samples": 656,
+  "test_samples": 165,
+  "labels": [
+    "credential_leak",
+    "data_breach",
+    "ransomware",
+    "exploit_cve",
+    "irrelevant"
+  ],
+  "keyword_baseline": {
+    "accuracy": 0.303,
+    "macro_f1": 0.2526
+  },
+  "tfidf_logreg": {
+    "cv5_macro_f1_mean": 0.9103,
+    "cv5_macro_f1_std": 0.0428,
+    "test_accuracy": 0.9455,
+    "test_macro_f1": 0.9413,
+    "per_class": {
+      "credential_leak": {
+        "precision": 0.9545454545454546,
+        "recall": 0.75,
+        "f1-score": 0.84,
+        "support": 28.0
+      },
+      "data_breach": {
+        "precision": 0.8333333333333334,
+        "recall": 0.9722222222222222,
+        "f1-score": 0.8974358974358975,
+        "support": 36.0
+      },
+      "ransomware": {
+        "precision": 1.0,
+        "recall": 0.9722222222222222,
+        "f1-score": 0.9859154929577465,
+        "support": 36.0
+      },
+      "exploit_cve": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1-score": 1.0,
+        "support": 36.0
+      },
+      "irrelevant": {
+        "precision": 0.9666666666666667,
+        "recall": 1.0,
+        "f1-score": 0.9830508474576272,
+        "support": 29.0
+      }
+    },
+    "confusion_matrix": [
+      [
+        21,
+        7,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        35,
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        35,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        0,
+        36,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        0,
+        29
+      ]
+    ]
+  },
+  "top_features": {
+    "credential_leak": [
+      "com",
+      "stealer",
+      "passwords",
+      "botnet_cc",
+      "valeo",
+      "valeo com",
+      "noon com",
+      "noon"
+    ],
+    "data_breach": [
+      "addresses",
+      "email",
+      "email addresses",
+      "usernames",
+      "names",
+      "ip addresses",
+      "ip",
+      "data"
+    ],
+    "exploit_cve": [
+      "vulnerability",
+      "cve",
+      "cve 2026",
+      "contains",
+      "2026",
+      "vulnerability that",
+      "attacker",
+      "an"
+    ],
+    "irrelevant": [
+      "bug",
+      "bounty",
+      "bug bounty",
+      "how",
+      "ai",
+      "writeup",
+      "bounty writeup",
+      "on"
+    ],
+    "ransomware": [
+      "services",
+      "manufacturing",
+      "professional services",
+      "leak",
+      "professional",
+      "baptist",
+      "technology",
+      "is"
+    ]
+  }
+}

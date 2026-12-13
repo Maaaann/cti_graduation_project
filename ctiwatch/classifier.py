@@ -1,16 +1,24 @@
 """
-CTIWatch - PLACEHOLDER classifier (keyword rules)
+CTIWatch - Domain-specific threat classifier (TF-IDF + Logistic Regression)
+with automatic keyword-rule fallback when no trained model file exists yet.
 
-This exists so the whole pipeline can run before the AI model is trained.
-Later you replace the body of classify() with the trained model.
-Nothing else in the project changes, because the output format stays the same:
-
-    {"category": "credential_leak", "confidence": 0.8, "method": "keyword_rules"}
+Output format stays identical across both methods:
+    {"category": "credential_leak", "confidence": 0.87, "method": "tfidf_logreg"}
 """
-
+import logging
 import re
+from pathlib import Path
+
+try:
+    import joblib
+except ImportError:
+    joblib = None
+
+log = logging.getLogger(__name__)
 
 CATEGORIES = ["credential_leak", "data_breach", "ransomware", "exploit_cve", "irrelevant"]
+MODEL_PATH = Path(__file__).resolve().parent.parent / "models" / "classifier.joblib"
+CONFIDENCE_THRESHOLD = 0.45
 
 RULES = {
     "exploit_cve": r"\bcve-\d{4}-\d+|\b0-?day\b|\bpoc\b|\bexploit\b|\brce\b",
@@ -28,6 +36,8 @@ SIGNAL_RULES = {
     "financial_bin_cards": r"\bbins?\b|\bcvv\b|\bfullz\b|credit\s*cards?|cc\s*dump|bank\s*logs?|\biban\b|\bswift\b",
     "intellectual_property": r"source\s*code|blueprints?|proprietary|internal\s*docs?|confidential|trade\s*secrets?|git\s*repo",
 }
+
+_MODEL_CACHE = {}
 
 
 def detect_signals(text, iocs=None, files=None):
@@ -47,8 +57,8 @@ def detect_signals(text, iocs=None, files=None):
     return sorted(tags)
 
 
-def classify(text, iocs=None):
-    """Return the category with the most keyword hits. Same interface as the future model."""
+def keyword_classify(text, iocs=None):
+    """Rule-based baseline classifier (used as fallback and benchmark)."""
     t = (text or "").lower()
     hits = {cat: len(re.findall(p, t)) for cat, p in RULES.items()}
 
@@ -62,6 +72,51 @@ def classify(text, iocs=None):
 
     confidence = 0.6 if hits[best] == 1 else 0.8
     return {"category": best, "confidence": confidence, "method": "keyword_rules"}
+
+
+def load_model(model_path=None):
+    """Load and cache the trained scikit-learn Pipeline, or return None if unavailable."""
+    if joblib is None:
+        return None
+    path = Path(model_path) if model_path is not None else MODEL_PATH
+    key = str(path)
+    if key in _MODEL_CACHE:
+        return _MODEL_CACHE[key]
+    if not path.exists():
+        return None
+    try:
+        model = joblib.load(path)
+    except Exception as exc:
+        log.warning("Could not load AI classifier %s: %s", path, exc)
+        return None
+    _MODEL_CACHE[key] = model
+    return model
+
+
+def reset_model_cache():
+    """Clear the cached model (useful after retraining or inside unit tests)."""
+    _MODEL_CACHE.clear()
+
+
+def classify(text, iocs=None, model_path=None, use_model=True, min_confidence=CONFIDENCE_THRESHOLD):
+    """
+    Hybrid classifier: uses the trained TF-IDF + Logistic Regression model when
+    confident (>= min_confidence), and falls back to keyword_classify() when no
+    trained model exists or the model is uncertain on short/unseen slang.
+    """
+    if use_model:
+        model = load_model(model_path)
+        if model is not None:
+            t = (text or "").strip()
+            if not t:
+                return {"category": "irrelevant", "confidence": 0.5, "method": "tfidf_logreg"}
+            probs = model.predict_proba([t])[0]
+            best_idx = int(probs.argmax())
+            category = str(model.classes_[best_idx])
+            confidence = round(float(probs[best_idx]), 4)
+            if confidence >= min_confidence:
+                return {"category": category, "confidence": confidence, "method": "tfidf_logreg"}
+    return keyword_classify(text, iocs)
 
 
 if __name__ == "__main__":
