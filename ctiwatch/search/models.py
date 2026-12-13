@@ -27,6 +27,7 @@ class ResultCard(BaseModel):
     data_types: List[str] = Field(default_factory=list)   # e.g. ["emails", "usernames"]. Names only
     snippet: str = ""                              # short, already-cleaned context text
     ref: Optional[str] = None                      # id to open the full record (local: threat id)
+    url: Optional[str] = None                      # safe clearnet reference link to continue exploring
 
     @field_validator("title")
     @classmethod
@@ -37,6 +38,18 @@ class ResultCard(BaseModel):
     @classmethod
     def _short_snippet(cls, v):
         return v.strip()[:MAX_SNIPPET]
+
+    @field_validator("url")
+    @classmethod
+    def _safe_url(cls, v):
+        if not v:
+            return None
+        val = str(v).strip()
+        low = val.lower()
+        # Allow only clearnet http/https links (never javascript: or .onion links)
+        if not low.startswith(("http://", "https://")) or ".onion" in low:
+            return None
+        return val[:500]
 
 
 class SearchRequest(BaseModel):

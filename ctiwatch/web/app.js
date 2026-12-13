@@ -1,6 +1,6 @@
 /* ==========================================================================
-   CTI-Watch Dashboard — Vanilla JS (no build step, no frameworks)
-   All API text is rendered via .textContent so untrusted input can never execute.
+   CTI-Watch Console — Vanilla JS (no build step, no frameworks)
+   All API text is rendered via .textContent so untrusted input never executes.
    ========================================================================== */
 (() => {
   const KEY_STORAGE = "ctiwatch_api_key";
@@ -8,8 +8,48 @@
   const state = {
     sources: [],
     selectedSources: new Set(["local"]),
+    wsSources: {
+      breaches: new Set(["local", "xposedornot", "fireintel"]),
+      iocs: new Set(["local", "threatfox"]),
+    },
+    rwMode: "victims",
     threatsPage: 1,
     threatsPages: 1,
+  };
+
+  const RW_SYNTAX = {
+    victims: {
+      hint: "Keyword or group name (e.g. lockbit, hospital) or select Victim domain (e.g. targetcorp.com)",
+      examples: [
+        { label: "lockbit", type: "text", q: "lockbit" },
+        { label: "akira", type: "text", q: "akira" },
+        { label: "hospital", type: "text", q: "hospital" },
+      ],
+    },
+    negotiations: {
+      hint: "Leave both blank to list groups with chats, enter a group (e.g. lockbit) to list chat IDs, or click any item to read the transcript",
+      examples: [
+        { label: "List all groups", group: "", chat: "" },
+        { label: "lockbit", group: "lockbit", chat: "" },
+        { label: "akira", group: "akira", chat: "" },
+      ],
+    },
+    notes: {
+      hint: "Leave both blank to list groups with ransom notes, enter a group to list filenames, or click any note to inspect its text",
+      examples: [
+        { label: "List all groups", group: "", note: "" },
+        { label: "lockbit", group: "lockbit", note: "" },
+        { label: "blackbasta", group: "blackbasta", note: "" },
+      ],
+    },
+    iocs: {
+      hint: "Enter a ransomware group name (e.g. lockbit, akira, blackbasta) to retrieve and cache its known IOCs",
+      examples: [
+        { label: "lockbit", group: "lockbit" },
+        { label: "akira", group: "akira" },
+        { label: "blackbasta", group: "blackbasta" },
+      ],
+    },
   };
 
   // ---- Safe DOM helpers --------------------------------------------------
@@ -28,6 +68,30 @@
     return node;
   }
 
+  function externalLinkIcon() {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("width", "14");
+    svg.setAttribute("height", "14");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.5");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    [
+      "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
+      "M15 3h6v6",
+      "M10 14 21 3",
+    ].forEach((d) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("d", d);
+      svg.append(p);
+    });
+    return svg;
+  }
+
   function formatDate(iso) {
     if (!iso) return "—";
     const d = new Date(iso);
@@ -35,15 +99,42 @@
     return d.toISOString().slice(0, 10);
   }
 
-  function riskClass(level) {
+  function titleCaseWord(text) {
+    const s = String(text || "").trim().toLowerCase();
+    return s ? s[0].toUpperCase() + s.slice(1) : "Info";
+  }
+
+  function formatCategory(cat) {
+    return titleCaseWord(String(cat || "unclassified").replace(/_/g, " "));
+  }
+
+  function sevClass(level) {
     const upper = String(level || "").toUpperCase();
-    if (["CRITICAL", "HIGH", "MEDIUM", "LOW"].includes(upper)) return `risk-${upper}`;
-    return "chip-muted";
+    if (["CRITICAL", "HIGH", "MEDIUM", "LOW"].includes(upper)) return `sev-${upper}`;
+    return "";
   }
 
   function safeHref(url) {
     const val = String(url || "").trim();
-    return /^https?:\/\//i.test(val) ? val : "";
+    if (!/^https?:\/\//i.test(val) || val.toLowerCase().includes(".onion")) return "";
+    return val;
+  }
+
+  function makeClickable(node, handler) {
+    node.classList.add("clickable");
+    node.tabIndex = 0;
+    node.setAttribute("role", "button");
+    node.addEventListener("click", handler);
+    node.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        handler();
+      }
+    });
+  }
+
+  function configuredSet() {
+    return new Set(state.sources.filter((s) => s.configured).map((s) => s.name));
   }
 
   // ---- API client (X-API-Key stored in sessionStorage only) --------------
@@ -97,40 +188,40 @@
 
   async function openThreatDetail(threatId) {
     if (!threatId) return;
-    $("detail-title").textContent = "Loading threat...";
+    $("detail-title").textContent = "Loading threat";
     $("detail-meta").textContent = "";
-    $("detail-body").replaceChildren(el("p", "empty-msg", "Fetching full record..."));
+    $("detail-body").replaceChildren(el("p", "empty-msg", "Fetching full record"));
     $("detail-modal").classList.remove("hidden");
 
     try {
       const t = await apiFetch(`/threats/${encodeURIComponent(threatId)}`);
-      $("detail-title").textContent = `${(t.category || "threat").replace(/_/g, " ")} · ${t.channel || "unknown"}`;
-      $("detail-meta").textContent = `Risk: ${t.risk_level || "LOW"} (${t.risk_score ?? 0}/100) · Sightings: ${t.sightings ?? 1} · Collected: ${formatDate(t.collected_at)}`;
+      $("detail-title").textContent = `${formatCategory(t.category)} · ${t.channel || "unknown"}`;
+      $("detail-meta").textContent = `${titleCaseWord(t.risk_level || "low")} (${t.risk_score ?? 0}/100) · ${t.sightings ?? 1} sightings · ${formatDate(t.collected_at)}`;
 
       const body = $("detail-body");
       body.replaceChildren();
 
       const msgBlock = el("div", "detail-block");
-      msgBlock.append(el("h4", "", "Cleaned Message"), el("pre", "detail-pre", t.message_clean || "(empty)"));
+      msgBlock.append(el("h4", "", "Cleaned message"), el("pre", "detail-pre", t.message_clean || "(empty)"));
       body.append(msgBlock);
 
       if (Array.isArray(t.risk_reasons) && t.risk_reasons.length) {
         const riskBlock = el("div", "detail-block");
-        riskBlock.append(el("h4", "", "Risk Score Reasons"), el("pre", "detail-pre", t.risk_reasons.join("\n")));
+        riskBlock.append(el("h4", "", "Risk score reasons"), el("pre", "detail-pre", t.risk_reasons.join("\n")));
         body.append(riskBlock);
       }
 
       if (Array.isArray(t.iocs) && t.iocs.length) {
         const iocBlock = el("div", "detail-block");
         iocBlock.append(el("h4", "", `Extracted IOCs (${t.iocs.length})`));
-        const lines = t.iocs.map((i) => `[${i.type}] ${i.value} (${i.confidence || "med"})`).join("\n");
+        const lines = t.iocs.map((i) => `[${i.type}] ${i.value} (${i.confidence || "medium"})`).join("\n");
         iocBlock.append(el("pre", "detail-pre", lines));
         body.append(iocBlock);
       }
 
       if (Array.isArray(t.files) && t.files.length) {
         const fileBlock = el("div", "detail-block");
-        fileBlock.append(el("h4", "", "Attached Files (metadata only)"));
+        fileBlock.append(el("h4", "", "Attached files (metadata only)"));
         const lines = t.files.map((f) => `${f.filename || "file"} (${f.size_kb ?? 0} KB)`).join("\n");
         fileBlock.append(el("pre", "detail-pre", lines));
         body.append(fileBlock);
@@ -142,54 +233,67 @@
 
   // ---- Health & Sources --------------------------------------------------
   async function loadHealth() {
-    const pill = $("health-pill");
+    const wrap = $("health-status");
+    const label = $("health-label");
     try {
       await apiFetch("/health", { noAuth: true });
-      pill.textContent = "SYSTEM ONLINE";
-      pill.className = "status-pill online";
+      wrap.className = "telemetry-status online";
+      label.textContent = "System online";
     } catch {
-      pill.textContent = "OFFLINE";
-      pill.className = "status-pill offline";
+      wrap.className = "telemetry-status offline";
+      label.textContent = "API offline";
     }
   }
 
-  async function loadSources() {
-    const sources = await apiFetch("/sources");
-    state.sources = sources;
-    const configuredCount = sources.filter((s) => s.configured).length;
-    $("sources-summary").textContent = `${configuredCount} / ${sources.length} providers ready`;
+  function renderSourceToggles(container, allowedNames, activeSet) {
+    container.replaceChildren();
+    const list = allowedNames
+      ? state.sources.filter((s) => allowedNames.includes(s.name))
+      : state.sources;
 
-    const wrap = $("source-toggles");
-    wrap.replaceChildren();
-
-    sources.forEach((src) => {
-      const btn = el("button", "source-pill");
+    list.forEach((src) => {
+      if (!src.configured) activeSet.delete(src.name);
+      const btn = el("button", "source-toggle");
       btn.type = "button";
+      btn.setAttribute("aria-pressed", activeSet.has(src.name) ? "true" : "false");
       btn.title = `${src.description} (accepts: ${src.accepts.join(", ")})`;
       btn.append(el("span", "source-dot"), el("span", "", src.name));
 
       if (!src.configured) {
         btn.classList.add("disabled");
         btn.disabled = true;
-        btn.title += " — API key not configured in .env";
+        btn.title += " — configure API key in .env";
       } else {
-        if (state.selectedSources.has(src.name)) btn.classList.add("active");
+        if (activeSet.has(src.name)) btn.classList.add("active");
         btn.addEventListener("click", () => {
-          if (state.selectedSources.has(src.name)) {
-            if (state.selectedSources.size === 1) return; // keep at least 1 selected
-            state.selectedSources.delete(src.name);
+          if (activeSet.has(src.name)) {
+            if (activeSet.size === 1) return;
+            activeSet.delete(src.name);
             btn.classList.remove("active");
+            btn.setAttribute("aria-pressed", "false");
           } else {
-            state.selectedSources.add(src.name);
+            activeSet.add(src.name);
             btn.classList.add("active");
+            btn.setAttribute("aria-pressed", "true");
           }
         });
       }
-      wrap.append(btn);
+      container.append(btn);
     });
   }
 
-  // ---- Stats (KPI Cards) -------------------------------------------------
+  async function loadSources() {
+    const sources = await apiFetch("/sources");
+    state.sources = sources;
+    const configuredCount = sources.filter((s) => s.configured).length;
+    $("sources-summary").textContent = `${configuredCount} of ${sources.length} providers configured`;
+
+    renderSourceToggles($("source-toggles"), null, state.selectedSources);
+    renderSourceToggles($("ws-breaches-sources"), ["local", "xposedornot", "fireintel"], state.wsSources.breaches);
+    renderSourceToggles($("ws-iocs-sources"), ["local", "threatfox"], state.wsSources.iocs);
+  }
+
+  // ---- KPIs --------------------------------------------------------------
   async function loadStats() {
     const s = await apiFetch("/stats?days=7");
     const risk = s.by_risk_level || {};
@@ -197,198 +301,28 @@
     const high = risk.HIGH || 0;
 
     $("kpi-threats").textContent = (s.total_threats ?? 0).toLocaleString();
-    $("kpi-threats-sub").textContent = `Collected · ${(s.total_sightings ?? 0).toLocaleString()} sightings`;
+    $("kpi-threats-sub").textContent = `${(s.total_sightings ?? 0).toLocaleString()} total sightings`;
 
     $("kpi-high-risk").textContent = (crit + high).toLocaleString();
-    $("kpi-high-risk-sub").textContent = `${crit} critical · ${high} high · ${risk.MEDIUM || 0} medium`;
+    $("kpi-high-risk-sub").textContent = `${crit} critical · ${high} high`;
 
     $("kpi-24h").textContent = (s.last_24h ?? 0).toLocaleString();
-    $("kpi-24h-sub").textContent = `Last 24h · ${(s.total_raw_messages ?? 0).toLocaleString()} raw messages`;
+    $("kpi-24h-sub").textContent = `${(s.total_raw_messages ?? 0).toLocaleString()} raw messages stored`;
   }
 
-  // ---- Intelligence Feeds (01, 02, 03 + News) ----------------------------
-  async function loadFeeds(refreshNews = false) {
-    const query = refreshNews ? "?limit=6&refresh_news=true" : "?limit=6";
-    const [feeds, localLeaks] = await Promise.all([
-      apiFetch(`/feeds/recent${query}`),
-      apiFetch("/leaks/latest?limit=5").catch(() => ({ items: [] })),
-    ]);
-
-    renderRansomwareFeed(feeds.ransomware_leaks || [], localLeaks.items || []);
-    renderCveFeed(feeds.latest_cves || []);
-    renderIocFeed(feeds.c2_iocs || []);
-    renderNewsFeed(feeds.news || []);
-  }
-
-  function renderRansomwareFeed(rwItems, localLeaks) {
-    const container = $("feed-ransomware");
+  // ---- Shared ResultCard & Status Rendering ------------------------------
+  function renderSourceStatuses(container, sources) {
     container.replaceChildren();
-
-    if (rwItems.length) {
-      rwItems.forEach((item) => {
-        const row = el("div", "feed-item");
-        const top = el("div", "feed-row");
-        top.append(
-          el("span", "feed-headline", `${item.actor} → ${item.victim}`),
-          el("span", "pill pill-danger", item.country || "VICTIM CLAIM")
-        );
-        row.append(top, el("span", "feed-meta", `ransomware_live · ${formatDate(item.date)}`));
-        container.append(row);
-      });
-      return;
-    }
-
-    if (localLeaks.length) {
-      localLeaks.forEach((t) => {
-        const row = el("div", "feed-item clickable");
-        const top = el("div", "feed-row");
-        top.append(
-          el("span", "feed-headline", `${(t.category || "leak").replace(/_/g, " ")} · ${t.channel || "telegram"}`),
-          el("span", `pill ${riskClass(t.risk_level)}`, t.risk_level || "LOW")
-        );
-        row.append(
-          top,
-          el("p", "card-snippet", (t.message_clean || "").slice(0, 140)),
-          el("span", "feed-meta", `local · ${formatDate(t.collected_at)}`)
-        );
-        row.addEventListener("click", () => openThreatDetail(t.id));
-        container.append(row);
-      });
-      return;
-    }
-
-    container.append(el("p", "empty-msg", "No ransomware claims cached yet. Search with ransomware_live to populate this feed."));
-  }
-
-  function renderCveFeed(cves) {
-    const container = $("feed-cves");
-    container.replaceChildren();
-    if (!cves.length) {
-      container.append(el("p", "empty-msg", "No CVEs cached yet. Try searching CVE-2024-3094 with circl_cve."));
-      return;
-    }
-    cves.forEach((c) => {
-      const row = el("div", "feed-item clickable");
-      const top = el("div", "feed-row");
-      const sevUpper = (c.severity || "").toUpperCase();
-      const sevLevel = ["CRITICAL", "HIGH", "MEDIUM", "LOW"].find((l) => sevUpper.includes(l)) || "MEDIUM";
-      top.append(
-        el("span", "feed-mono", c.cve_id),
-        el("span", `pill ${riskClass(sevLevel)}`, c.severity || "Unknown")
+    (sources || []).forEach((s) => {
+      const isErr = s.status !== "ok";
+      const chip = el("span", isErr ? "status-chip is-error" : "status-chip");
+      chip.append(
+        el("span", "telemetry-dot"),
+        el("span", "", isErr ? `${s.name}: ${s.status}` : `${s.name}: ${s.count}`)
       );
-      row.append(
-        top,
-        el("p", "card-snippet", c.summary || c.title),
-        el("span", "feed-meta", `${c.cwe || "CVE"} · ${formatDate(c.published_date)}`)
-      );
-      row.addEventListener("click", () => runQuickSearch(c.cve_id, "cve", ["local", "circl_cve"]));
-      container.append(row);
+      if (s.error) chip.title = s.error;
+      container.append(chip);
     });
-  }
-
-  function renderIocFeed(iocs) {
-    const container = $("feed-iocs");
-    container.replaceChildren();
-    if (!iocs.length) {
-      container.append(el("p", "empty-msg", "No C2 IOCs cached yet. Search an IP, domain, or malware family with threatfox."));
-      return;
-    }
-    iocs.forEach((item) => {
-      const row = el("div", "feed-item clickable");
-      const top = el("div", "feed-row");
-      top.append(
-        el("span", "feed-mono", item.ioc),
-        el("span", "pill pill-info", item.ioc_type || "IOC")
-      );
-      row.append(
-        top,
-        el("span", "feed-meta", `${item.malware} · ${item.threat_type || "malware"} · ${item.confidence ?? "?"}% · ${formatDate(item.date)}`)
-      );
-      row.addEventListener("click", () => {
-        const cleanHost = String(item.ioc || "").split(":")[0];
-        runQuickSearch(cleanHost, "auto", ["local", "threatfox"]);
-      });
-      container.append(row);
-    });
-  }
-
-  function renderNewsFeed(articles) {
-    const container = $("feed-news");
-    container.replaceChildren();
-    if (!articles.length) {
-      container.append(el("p", "empty-msg", "No cybersecurity news loaded yet. Click Refresh News."));
-      return;
-    }
-    articles.forEach((art) => {
-      const row = el("div", "feed-item");
-      const top = el("div", "feed-row");
-      const url = safeHref(art.link);
-      if (url) {
-        const a = el("a", "feed-headline", art.title);
-        a.href = url;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        top.append(a);
-      } else {
-        top.append(el("span", "feed-headline", art.title));
-      }
-      top.append(el("span", "feed-meta", `${art.source} · ${formatDate(art.published)}`));
-      row.append(top);
-      if (art.summary) row.append(el("p", "card-snippet", art.summary));
-      container.append(row);
-    });
-  }
-
-  // ---- Unified Search ----------------------------------------------------
-  async function executeSearch(query, type, sourcesList) {
-    const submitBtn = $("search-submit");
-    const wrap = $("search-results-wrap");
-    const errBox = $("search-error");
-    const grid = $("results-grid");
-    const statuses = $("results-source-statuses");
-
-    wrap.classList.remove("hidden");
-    errBox.classList.add("hidden");
-    statuses.replaceChildren();
-    grid.replaceChildren(el("p", "empty-msg", "Searching selected sources..."));
-    submitBtn.disabled = true;
-    submitBtn.textContent = "SEARCHING...";
-
-    try {
-      const data = await apiFetch("/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query, type, sources: sourcesList }),
-      });
-
-      $("results-title").textContent = `${data.total} result(s) for "${data.value}" (${data.type})`;
-
-      // Per-source status badges
-      (data.sources || []).forEach((s) => {
-        const cls = s.status === "ok" ? "pill-ok" : "pill-danger";
-        const label = s.status === "ok" ? `${s.name}: ${s.count}` : `${s.name}: ${s.status}`;
-        const badge = el("span", `pill ${cls}`, label);
-        if (s.error) badge.title = s.error;
-        statuses.append(badge);
-      });
-
-      grid.replaceChildren();
-      if (!data.results || !data.results.length) {
-        grid.append(el("p", "empty-msg", "No matches found across the selected sources."));
-      } else {
-        data.results.forEach((card) => grid.append(renderResultCard(card)));
-      }
-
-      // Refresh feeds silently if external data was just cached
-      loadFeeds(false).catch(() => {});
-    } catch (err) {
-      errBox.textContent = err.message;
-      errBox.classList.remove("hidden");
-      grid.replaceChildren();
-    } finally {
-      submitBtn.disabled = false;
-      submitBtn.textContent = "SEARCH";
-    }
   }
 
   function renderResultCard(card) {
@@ -396,8 +330,8 @@
 
     const top = el("div", "card-top");
     top.append(
-      el("span", "pill pill-accent", card.source),
-      el("span", `pill ${riskClass(card.risk_level)}`, card.risk_level || "INFO")
+      el("span", "card-source", card.source),
+      el("span", `sev-badge ${sevClass(card.risk_level)}`, titleCaseWord(card.risk_level || "info"))
     );
     box.append(top, el("div", "card-title", card.title));
 
@@ -407,30 +341,369 @@
 
     if (Array.isArray(card.data_types) && card.data_types.length) {
       const tags = el("div", "card-tags");
-      card.data_types.slice(0, 6).forEach((t) => tags.append(el("span", "chip chip-muted", t)));
+      card.data_types.slice(0, 6).forEach((t) => tags.append(el("span", "tag", t)));
       box.append(tags);
     }
 
     const footer = el("div", "card-footer");
-    footer.append(el("span", "", `${card.category || "intel"} · ${formatDate(card.date)}`));
+    footer.append(el("span", "", `${formatCategory(card.category || "intel")} · ${formatDate(card.date)}`));
+
+    const actions = el("div", "card-actions");
+    const link = safeHref(card.url);
+    if (link) {
+      const a = el("a", "card-link", "Explore source");
+      a.href = link;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.append(externalLinkIcon());
+      actions.append(a);
+    }
     if (card.source === "local" && card.ref) {
-      const btn = el("button", "btn-ghost", "Inspect");
+      const btn = el("button", "btn-secondary", "Inspect");
       btn.type = "button";
       btn.addEventListener("click", () => openThreatDetail(card.ref));
-      footer.append(btn);
+      actions.append(btn);
     }
+    if (actions.childNodes.length) footer.append(actions);
+
     box.append(footer);
     return box;
   }
 
-  function runQuickSearch(query, type, preferredSources) {
-    $("search-input").value = query;
-    $("search-type").value = type;
-    const available = new Set(state.sources.filter((s) => s.configured).map((s) => s.name));
-    const chosen = preferredSources.filter((s) => available.has(s));
-    const finalSources = chosen.length ? chosen : ["local"];
-    window.scrollTo({ top: 0, behavior: "smooth" });
-    executeSearch(query, type, finalSources);
+  async function runUnifiedSearch({ query, type, sources, submitBtn, defaultBtnLabel, errorEl, statusEl, gridEl, titleEl, wrapEl }) {
+    if (wrapEl) wrapEl.classList.remove("hidden");
+    errorEl.classList.add("hidden");
+    statusEl.replaceChildren();
+    gridEl.replaceChildren(el("p", "empty-msg", "Querying selected sources"));
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Searching";
+
+    try {
+      const data = await apiFetch("/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, type, sources }),
+      });
+
+      if (titleEl) titleEl.textContent = `${data.total} result(s) for "${data.value}" (${data.type})`;
+      renderSourceStatuses(statusEl, data.sources);
+
+      gridEl.replaceChildren();
+      if (!data.results || !data.results.length) {
+        gridEl.append(el("p", "empty-msg", "No matches found across the selected sources"));
+      } else {
+        data.results.forEach((card) => gridEl.append(renderResultCard(card)));
+      }
+    } catch (err) {
+      errorEl.textContent = err.message;
+      errorEl.classList.remove("hidden");
+      gridEl.replaceChildren();
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = defaultBtnLabel;
+    }
+  }
+
+  // ---- Ransomware Dedicated Workspace (4 modes) --------------------------
+  function setRansomwareMode(mode) {
+    state.rwMode = mode;
+    document.querySelectorAll(".sub-tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.rwMode === mode);
+    });
+    $("rw-victims-form").classList.toggle("hidden", mode !== "victims");
+    $("rw-neg-form").classList.toggle("hidden", mode !== "negotiations");
+    $("rw-notes-form").classList.toggle("hidden", mode !== "notes");
+    $("rw-iocs-form").classList.toggle("hidden", mode !== "iocs");
+    $("rw-error").classList.add("hidden");
+    $("rw-results").replaceChildren();
+
+    const spec = RW_SYNTAX[mode];
+    const box = $("rw-syntax");
+    box.replaceChildren();
+    const row1 = el("div", "syntax-row");
+    row1.append(el("span", "syntax-label", "Syntax"), el("span", "meta-text", spec.hint));
+    const row2 = el("div", "syntax-examples");
+    row2.append(el("span", "syntax-label", "Try"));
+    spec.examples.forEach((ex) => {
+      const chip = el("button", "example-chip", ex.label);
+      chip.type = "button";
+      chip.addEventListener("click", () => {
+        if (mode === "victims") {
+          $("rw-victims-type").value = ex.type;
+          $("rw-victims-input").value = ex.q;
+          runRansomwareVictims();
+        } else if (mode === "negotiations") {
+          $("rw-neg-group").value = ex.group;
+          $("rw-neg-chat").value = ex.chat;
+          runRansomwareNegotiations();
+        } else if (mode === "notes") {
+          $("rw-notes-group").value = ex.group;
+          $("rw-notes-name").value = ex.note;
+          runRansomwareNotes();
+        } else if (mode === "iocs") {
+          $("rw-iocs-group").value = ex.group;
+          runRansomwareIocs();
+        }
+      });
+      row2.append(chip);
+    });
+    box.append(row1, row2);
+  }
+
+  async function runRansomwareVictims() {
+    const q = $("rw-victims-input").value.trim();
+    if (!q) return;
+    const type = $("rw-victims-type").value;
+    const avail = configuredSet();
+    const sources = ["local", "ransomware_live"].filter((s) => avail.has(s));
+    const wrap = $("rw-results");
+    const statuses = el("div", "source-statuses");
+    const grid = el("div", "results-grid workspace-results");
+    wrap.replaceChildren(statuses, grid);
+
+    await runUnifiedSearch({
+      query: q,
+      type,
+      sources: sources.length ? sources : ["local"],
+      submitBtn: $("rw-victims-submit"),
+      defaultBtnLabel: "Search claims",
+      errorEl: $("rw-error"),
+      statusEl: statuses,
+      gridEl: grid,
+    });
+  }
+
+  function extractNameList(raw, keys) {
+    if (Array.isArray(raw)) {
+      return raw.map((item) => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          for (const k of keys) {
+            if (item[k]) return String(item[k]);
+          }
+        }
+        return "";
+      }).filter(Boolean);
+    }
+    if (raw && typeof raw === "object") {
+      for (const k of ["chats", "notes", "groups", "data", "ransomnotes", "negotiations"]) {
+        if (Array.isArray(raw[k])) return extractNameList(raw[k], keys);
+      }
+    }
+    return [];
+  }
+
+  async function runRansomwareNegotiations() {
+    const group = $("rw-neg-group").value.trim();
+    const chatId = $("rw-neg-chat").value.trim();
+    const errEl = $("rw-error");
+    const out = $("rw-results");
+    const btn = $("rw-neg-submit");
+
+    errEl.classList.add("hidden");
+    out.replaceChildren(el("p", "empty-msg", "Fetching negotiation data"));
+    btn.disabled = true;
+
+    try {
+      const params = new URLSearchParams();
+      if (group) params.set("group", group);
+      if (chatId) params.set("chat_id", chatId);
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      const res = await apiFetch(`/ransomware/negotiations${qs}`);
+      out.replaceChildren();
+
+      if (res.mode === "groups") {
+        const groups = extractNameList(res.data, ["group", "name", "group_name"]);
+        out.append(el("p", "meta-mono", `${groups.length} group(s) with recorded negotiation chats — click a group to list its chats`));
+        const chips = el("div", "chip-grid");
+        groups.forEach((g) => {
+          const b = el("button", "example-chip", g);
+          b.type = "button";
+          b.addEventListener("click", () => {
+            $("rw-neg-group").value = g;
+            $("rw-neg-chat").value = "";
+            runRansomwareNegotiations();
+          });
+          chips.append(b);
+        });
+        out.append(chips);
+      } else if (res.mode === "chats") {
+        const chats = extractNameList(res.data, ["chat_id", "id", "name"]);
+        out.append(el("p", "meta-mono", `${chats.length} chat(s) for ${res.group} — click a chat ID to read the transcript`));
+        const chips = el("div", "chip-grid");
+        chats.forEach((cid) => {
+          const b = el("button", "example-chip", cid);
+          b.type = "button";
+          b.addEventListener("click", () => {
+            $("rw-neg-group").value = res.group;
+            $("rw-neg-chat").value = cid;
+            runRansomwareNegotiations();
+          });
+          chips.append(b);
+        });
+        out.append(chips);
+      } else if (res.mode === "detail") {
+        const doc = res.data || {};
+        const raw = doc.raw_payload || {};
+        const info = raw.ransom_info || {};
+        const header = el("div", "detail-block");
+        const top = el("div", "feed-row");
+        top.append(
+          el("strong", "card-title", `${doc.threat_actor || group} · ${chatId}`),
+          el("span", "meta-mono", `Cached in MongoDB · ${formatDate(doc.fetched_at)}`)
+        );
+        header.append(top);
+        const demandBits = [];
+        if (info.initial_demand) demandBits.push(`Initial demand: ${info.initial_demand}`);
+        if (info.negotiated_price) demandBits.push(`Negotiated: ${info.negotiated_price}`);
+        if (typeof info.paid === "boolean") demandBits.push(`Paid: ${info.paid ? "Yes" : "No"}`);
+        if (demandBits.length) header.append(el("p", "meta-mono", demandBits.join(" · ")));
+        const explore = el("a", "card-link", "Explore group on Ransomware.live");
+        explore.href = `https://www.ransomware.live/group/${encodeURIComponent((doc.threat_actor || group).toLowerCase())}`;
+        explore.target = "_blank";
+        explore.rel = "noopener noreferrer";
+        explore.append(externalLinkIcon());
+        header.append(explore);
+        out.append(header);
+
+        const messages = Array.isArray(raw.messages) ? raw.messages : [];
+        if (messages.length) {
+          const transcript = el("div", "chat-transcript");
+          messages.forEach((m) => {
+            const party = String(m.party || "unknown").toLowerCase();
+            const card = el("div", party === "attacker" ? "chat-msg is-attacker" : "chat-msg");
+            const head = el("div", "chat-msg-head");
+            head.append(el("span", "", titleCaseWord(party)), el("span", "", m.timestamp || ""));
+            card.append(head, el("p", "chat-msg-body", m.content || ""));
+            transcript.append(card);
+          });
+          out.append(transcript);
+        } else {
+          const pre = el("div", "detail-block");
+          pre.append(el("pre", "detail-pre", JSON.stringify(raw, null, 2)));
+          out.append(pre);
+        }
+      }
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+      out.replaceChildren();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function runRansomwareNotes() {
+    const group = $("rw-notes-group").value.trim();
+    const noteName = $("rw-notes-name").value.trim();
+    const errEl = $("rw-error");
+    const out = $("rw-results");
+    const btn = $("rw-notes-submit");
+
+    errEl.classList.add("hidden");
+    out.replaceChildren(el("p", "empty-msg", "Fetching ransom notes"));
+    btn.disabled = true;
+
+    try {
+      const params = new URLSearchParams();
+      if (group) params.set("group", group);
+      if (noteName) params.set("note_name", noteName);
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      const res = await apiFetch(`/ransomware/ransomnotes${qs}`);
+      out.replaceChildren();
+
+      if (res.mode === "groups") {
+        const groups = extractNameList(res.data, ["group", "name", "group_name"]);
+        out.append(el("p", "meta-mono", `${groups.length} group(s) with ransom notes — click a group to list its note files`));
+        const chips = el("div", "chip-grid");
+        groups.forEach((g) => {
+          const b = el("button", "example-chip", g);
+          b.type = "button";
+          b.addEventListener("click", () => {
+            $("rw-notes-group").value = g;
+            $("rw-notes-name").value = "";
+            runRansomwareNotes();
+          });
+          chips.append(b);
+        });
+        out.append(chips);
+      } else if (res.mode === "notes") {
+        const notes = extractNameList(res.data, ["note_name", "name", "filename"]);
+        out.append(el("p", "meta-mono", `${notes.length} note(s) for ${res.group} — click any filename to read it`));
+        const chips = el("div", "chip-grid");
+        notes.forEach((n) => {
+          const b = el("button", "example-chip", n);
+          b.type = "button";
+          b.addEventListener("click", () => {
+            $("rw-notes-group").value = res.group;
+            $("rw-notes-name").value = n;
+            runRansomwareNotes();
+          });
+          chips.append(b);
+        });
+        out.append(chips);
+      } else if (res.mode === "detail") {
+        const doc = res.data || {};
+        const raw = doc.raw_payload || {};
+        const block = el("div", "detail-block");
+        const head = el("div", "feed-row");
+        head.append(
+          el("strong", "card-title", `${doc.threat_actor || group} · ${raw.note_name || noteName}`),
+          el("span", "meta-mono", `Cached in MongoDB · ${formatDate(doc.fetched_at)}`)
+        );
+        block.append(head, el("pre", "detail-pre", raw.content || JSON.stringify(raw, null, 2)));
+        out.append(block);
+      }
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+      out.replaceChildren();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  async function runRansomwareIocs() {
+    const group = $("rw-iocs-group").value.trim();
+    if (!group) return;
+    const errEl = $("rw-error");
+    const out = $("rw-results");
+    const btn = $("rw-iocs-submit");
+
+    errEl.classList.add("hidden");
+    out.replaceChildren(el("p", "empty-msg", "Fetching group IOCs"));
+    btn.disabled = true;
+
+    try {
+      const res = await apiFetch(`/ransomware/iocs/${encodeURIComponent(group)}`);
+      out.replaceChildren();
+      const doc = res.data || {};
+      const raw = doc.raw_payload || {};
+      const block = el("div", "detail-block");
+      const head = el("div", "feed-row");
+      head.append(
+        el("strong", "card-title", `${doc.threat_actor || group} IOCs`),
+        el("span", "meta-mono", `Cached in MongoDB · ${formatDate(doc.fetched_at)}`)
+      );
+      block.append(head);
+
+      const explore = el("a", "card-link", "Explore group on Ransomware.live");
+      explore.href = `https://www.ransomware.live/group/${encodeURIComponent((doc.threat_actor || group).toLowerCase())}`;
+      explore.target = "_blank";
+      explore.rel = "noopener noreferrer";
+      explore.append(externalLinkIcon());
+      block.append(explore);
+
+      const iocsObj = (raw && typeof raw === "object" && raw.iocs && typeof raw.iocs === "object") ? raw.iocs : raw;
+      block.append(el("pre", "detail-pre", JSON.stringify(iocsObj, null, 2)));
+      out.append(block);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+      out.replaceChildren();
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   // ---- Collected Threats Tab ---------------------------------------------
@@ -444,7 +717,7 @@
     if (sort) params.set("sort", sort);
 
     const list = $("threats-list");
-    list.replaceChildren(el("p", "empty-msg", "Loading threats..."));
+    list.replaceChildren(el("p", "empty-msg", "Loading threats"));
 
     try {
       const data = await apiFetch(`/threats?${params.toString()}`);
@@ -453,26 +726,26 @@
 
       list.replaceChildren();
       if (!data.items.length) {
-        list.append(el("p", "empty-msg", "No threats match the selected filters."));
+        list.append(el("p", "empty-msg", "No threats match the selected filters"));
       } else {
         data.items.forEach((t) => {
-          const row = el("div", "feed-item clickable");
+          const row = el("div", "feed-item");
           const top = el("div", "feed-row");
           top.append(
-            el("span", "feed-headline", `${(t.category || "unclassified").replace(/_/g, " ")} · ${t.channel || "unknown"}`),
-            el("span", `pill ${riskClass(t.risk_level)}`, `${t.risk_level || "LOW"} (${t.risk_score ?? 0})`)
+            el("span", "feed-headline", `${formatCategory(t.category)} · ${t.channel || "unknown"}`),
+            el("span", `sev-badge ${sevClass(t.risk_level)}`, `${titleCaseWord(t.risk_level || "low")} · ${t.risk_score ?? 0}`)
           );
           row.append(
             top,
             el("p", "card-snippet", (t.message_clean || "").slice(0, 180)),
-            el("span", "feed-meta", `sightings: ${t.sightings ?? 1} · collected: ${formatDate(t.collected_at)}`)
+            el("span", "feed-meta", `${t.sightings ?? 1} sightings · ${formatDate(t.collected_at)}`)
           );
-          row.addEventListener("click", () => openThreatDetail(t.id));
+          makeClickable(row, () => openThreatDetail(t.id));
           list.append(row);
         });
       }
 
-      $("page-info").textContent = `Page ${state.threatsPage} of ${state.threatsPages} (${data.total} total)`;
+      $("page-info").textContent = `Page ${state.threatsPage} of ${state.threatsPages} (${data.total.toLocaleString()} total)`;
       $("prev-page-btn").disabled = state.threatsPage <= 1;
       $("next-page-btn").disabled = state.threatsPage >= state.threatsPages;
     } catch (err) {
@@ -480,52 +753,133 @@
     }
   }
 
-  // ---- Boot & Event Wiring -----------------------------------------------
+  // ---- Navigation & Event Wiring -----------------------------------------
+  function switchView(target) {
+    document.querySelectorAll(".nav-tab").forEach((t) => t.classList.toggle("active", t.dataset.view === target));
+    document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === `view-${target}`));
+    if (target === "threats") loadThreats(1);
+  }
+
   async function loadAllData() {
-    await Promise.all([loadSources(), loadStats(), loadFeeds(false)]);
+    await Promise.all([loadSources(), loadStats()]);
   }
 
   function wireEvents() {
     document.querySelectorAll(".nav-tab").forEach((tab) => {
-      tab.addEventListener("click", () => {
-        document.querySelectorAll(".nav-tab").forEach((t) => t.classList.remove("active"));
-        document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
-        tab.classList.add("active");
-        const target = tab.dataset.view;
-        $(`view-${target}`).classList.add("active");
-        if (target === "threats") loadThreats(1);
-      });
+      tab.addEventListener("click", () => switchView(tab.dataset.view));
     });
 
+    // Overview general search
     $("search-form").addEventListener("submit", (e) => {
       e.preventDefault();
       const q = $("search-input").value.trim();
       if (!q) return;
-      executeSearch(q, $("search-type").value, Array.from(state.selectedSources));
+      runUnifiedSearch({
+        query: q,
+        type: $("search-type").value,
+        sources: Array.from(state.selectedSources),
+        submitBtn: $("search-submit"),
+        defaultBtnLabel: "Search",
+        errorEl: $("search-error"),
+        statusEl: $("results-source-statuses"),
+        gridEl: $("results-grid"),
+        titleEl: $("results-title"),
+        wrapEl: $("search-results-wrap"),
+      });
     });
 
     $("clear-results-btn").addEventListener("click", () => {
       $("search-results-wrap").classList.add("hidden");
     });
 
-    $("refresh-news-btn").addEventListener("click", async () => {
-      const btn = $("refresh-news-btn");
-      btn.disabled = true;
-      btn.textContent = "Refreshing...";
-      try {
-        await loadFeeds(true);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Refresh News";
-      }
+    // Ransomware sub-tabs & forms
+    document.querySelectorAll(".sub-tab").forEach((b) => {
+      b.addEventListener("click", () => setRansomwareMode(b.dataset.rwMode));
+    });
+    $("rw-victims-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareVictims(); });
+    $("rw-neg-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareNegotiations(); });
+    $("rw-notes-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareNotes(); });
+    $("rw-iocs-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareIocs(); });
+
+    // Breaches workspace
+    $("ws-breaches-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = $("ws-breaches-input").value.trim();
+      if (!q) return;
+      const chosen = Array.from(state.wsSources.breaches);
+      runUnifiedSearch({
+        query: q,
+        type: $("ws-breaches-type").value,
+        sources: chosen.length ? chosen : ["local"],
+        submitBtn: $("ws-breaches-submit"),
+        defaultBtnLabel: "Check exposure",
+        errorEl: $("ws-breaches-error"),
+        statusEl: $("ws-breaches-statuses"),
+        gridEl: $("ws-breaches-results"),
+      });
     });
 
+    // IOCs workspace
+    $("ws-iocs-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = $("ws-iocs-input").value.trim();
+      if (!q) return;
+      const chosen = Array.from(state.wsSources.iocs);
+      runUnifiedSearch({
+        query: q,
+        type: $("ws-iocs-type").value,
+        sources: chosen.length ? chosen : ["local"],
+        submitBtn: $("ws-iocs-submit"),
+        defaultBtnLabel: "Lookup IOC",
+        errorEl: $("ws-iocs-error"),
+        statusEl: $("ws-iocs-statuses"),
+        gridEl: $("ws-iocs-results"),
+      });
+    });
+
+    // CVEs workspace
+    $("ws-cves-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const q = $("ws-cves-input").value.trim();
+      if (!q) return;
+      const avail = configuredSet();
+      const sources = ["local", "circl_cve"].filter((s) => avail.has(s));
+      runUnifiedSearch({
+        query: q,
+        type: "cve",
+        sources: sources.length ? sources : ["local"],
+        submitBtn: $("ws-cves-submit"),
+        defaultBtnLabel: "Lookup CVE",
+        errorEl: $("ws-cves-error"),
+        statusEl: $("ws-cves-statuses"),
+        gridEl: $("ws-cves-results"),
+      });
+    });
+
+    // Example chips for Breaches, IOCs, CVEs
+    document.querySelectorAll(".example-chip[data-fill-ws]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        const ws = chip.dataset.fillWs;
+        const type = chip.dataset.fillType;
+        const q = chip.dataset.fillQ;
+        const typeSel = $(`ws-${ws}-type`);
+        if (typeSel && type) typeSel.value = type;
+        const input = $(`ws-${ws}-input`);
+        if (input) {
+          input.value = q;
+          input.focus();
+        }
+      });
+    });
+
+    // Threats filters & pagination
     ["filter-category", "filter-risk", "filter-sort"].forEach((id) => {
       $(id).addEventListener("change", () => loadThreats(1));
     });
     $("prev-page-btn").addEventListener("click", () => loadThreats(state.threatsPage - 1));
     $("next-page-btn").addEventListener("click", () => loadThreats(state.threatsPage + 1));
 
+    // Modals
     $("open-key-btn").addEventListener("click", () => openKeyModal());
     $("cancel-key-btn").addEventListener("click", closeKeyModal);
     $("key-form").addEventListener("submit", async (e) => {
@@ -545,10 +899,30 @@
     $("detail-modal").addEventListener("click", (e) => {
       if (e.target === $("detail-modal")) closeDetailModal();
     });
+    $("key-modal").addEventListener("click", (e) => {
+      if (e.target === $("key-modal")) closeKeyModal();
+    });
+
+    // Keyboard ergonomics: "/" focuses search on Overview, "Escape" closes modals
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeDetailModal();
+        closeKeyModal();
+        return;
+      }
+      if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
+        const overview = $("view-overview");
+        if (overview && overview.classList.contains("active")) {
+          e.preventDefault();
+          $("search-input").focus();
+        }
+      }
+    });
   }
 
   async function init() {
     wireEvents();
+    setRansomwareMode("victims");
     await loadHealth();
     if (!getApiKey()) {
       openKeyModal();

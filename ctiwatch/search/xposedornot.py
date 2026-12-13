@@ -397,6 +397,8 @@ class XposedOrNotSource(Source):
         if b["references"]:
             bits.append(f"Ref: {b['references']}")
 
+        explore_url = b["references"] if b["references"].lower().startswith(("http://", "https://")) else "https://xposedornot.com/xposed"
+
         return ResultCard(
             source=SOURCE_NAME,
             title=sanitize_for_html(title_raw),
@@ -406,6 +408,7 @@ class XposedOrNotSource(Source):
             data_types=b["data_classes"] or ["data_breach"],
             snippet=sanitize_for_html(" | ".join(bits)),
             ref=b["name"],
+            url=explore_url,
         )
 
     @classmethod

@@ -477,6 +477,12 @@ class RansomwareLiveSource(Source):
         if raw.get("post_url"):
             data_types.append("onion_url")
 
+        explore_url = (
+            f"https://www.ransomware.live/group/{quote(actor.lower(), safe='')}"
+            if actor and actor != "unknown group"
+            else "https://www.ransomware.live"
+        )
+
         return ResultCard(
             source=SOURCE_NAME,
             title=title,
@@ -486,4 +492,5 @@ class RansomwareLiveSource(Source):
             data_types=data_types,
             snippet=sanitize_for_html(snippet_raw),
             ref=record.get("external_id"),
+            url=explore_url,
         )

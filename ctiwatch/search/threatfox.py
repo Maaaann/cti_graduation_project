@@ -333,6 +333,11 @@ class ThreatFoxSource(Source):
             if t and t not in data_types:
                 data_types.append(t)
 
+        ref_id = doc.get("external_id")
+        explore_url = str(raw.get("reference") or "").strip()
+        if not explore_url.lower().startswith(("http://", "https://")) and ref_id:
+            explore_url = f"https://threatfox.abuse.ch/ioc/{ref_id}/"
+
         return ResultCard(
             source=SOURCE_NAME,
             title=title,
@@ -341,5 +346,6 @@ class ThreatFoxSource(Source):
             date=doc.get("discovered_at") or doc.get("fetched_at"),
             data_types=data_types or ["ioc"],
             snippet=sanitize_for_html(" | ".join(bits)),
-            ref=doc.get("external_id"),
+            ref=ref_id,
+            url=explore_url or None,
         )

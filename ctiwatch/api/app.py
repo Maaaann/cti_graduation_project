@@ -35,6 +35,7 @@ from ctiwatch.search.models import SearchRequest, SearchResponse, SourceInfo
 from ctiwatch.search.ransomware_live import RansomwareLiveSource
 from ctiwatch.search.registry import Registry
 from ctiwatch.search.service import SearchService
+from ctiwatch.search.sources import SourceError
 from ctiwatch.search.threatfox import ThreatFoxSource
 from ctiwatch.search.xposedornot import XposedOrNotSource
 from ctiwatch.storage import get_storage
@@ -94,6 +95,10 @@ def create_app(store=None, api_key=None, registry=None):
     @app.exception_handler(NotImplementedError)
     async def needs_mongo(request, exc):           # STORAGE_BACKEND is still "file"
         return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+    @app.exception_handler(SourceError)
+    async def provider_error(request, exc):
+        return JSONResponse(status_code=502, content={"detail": str(exc)})
 
     # ---- routes ---------------------------------------------------------------------------
     if WEB_DIR.exists():
@@ -160,6 +165,44 @@ def create_app(store=None, api_key=None, registry=None):
         store=Depends(get_store),
     ):
         return get_dashboard_feeds(store, limit=limit, refresh_news=refresh_news)
+
+    # ---- Ransomware.live explorer (negotiations, ransom notes, group IOCs) ---------------
+    def get_rw_source(service=Depends(get_search_service)):
+        src = service.registry.get("ransomware_live")
+        if src is None or not src.is_configured():
+            raise HTTPException(503, "Ransomware.live API key is not configured")
+        return src
+
+    @app.get("/ransomware/negotiations", dependencies=protected)
+    async def ransomware_negotiations(
+        group: Optional[str] = Query(None, max_length=80),
+        chat_id: Optional[str] = Query(None, max_length=120),
+        rw=Depends(get_rw_source),
+    ):
+        if group and chat_id:
+            return {"mode": "detail", "data": await rw.get_negotiation(group, chat_id)}
+        if group:
+            return {"mode": "chats", "group": group.strip(), "data": await rw.list_negotiations(group)}
+        return {"mode": "groups", "data": await rw.list_negotiations()}
+
+    @app.get("/ransomware/ransomnotes", dependencies=protected)
+    async def ransomware_notes(
+        group: Optional[str] = Query(None, max_length=80),
+        note_name: Optional[str] = Query(None, max_length=160),
+        rw=Depends(get_rw_source),
+    ):
+        if group and note_name:
+            return {"mode": "detail", "data": await rw.get_ransomnote(group, note_name)}
+        if group:
+            return {"mode": "notes", "group": group.strip(), "data": await rw.list_ransomnotes(group)}
+        return {"mode": "groups", "data": await rw.list_ransomnotes()}
+
+    @app.get("/ransomware/iocs/{group}", dependencies=protected)
+    async def ransomware_group_iocs(
+        group: str = Path(..., max_length=80),
+        rw=Depends(get_rw_source),
+    ):
+        return {"group": group.strip(), "data": await rw.get_group_iocs(group)}
 
     return app
 

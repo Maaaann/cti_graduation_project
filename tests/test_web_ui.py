@@ -22,7 +22,13 @@ class WebUiTests(unittest.TestCase):
         r = self.client.get("/")
         self.assertEqual(r.status_code, 200)
         self.assertIn("text/html", r.headers["content-type"])
-        self.assertIn("CTI-WATCH", r.text)
+        self.assertIn("CTI-Watch", r.text)
+        self.assertIn("overview-center", r.text)
+        self.assertIn("kpi-row", r.text)
+        for ws in ("view-ransomware", "view-breaches", "view-iocs", "view-cves"):
+            self.assertIn(ws, r.text)
+        for removed in ("feed-ransomware", "feed-cves", "feed-iocs", "feed-news", "intake-chart"):
+            self.assertNotIn(removed, r.text)
         self.assertNotIn("secret-key-999", r.text)
 
         css = self.client.get("/static/style.css")

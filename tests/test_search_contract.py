@@ -37,6 +37,11 @@ class ResultCardTests(unittest.TestCase):
         with self.assertRaises(ValidationError):
             ResultCard(title="no source")
 
+    def test_url_accepts_clearnet_http_and_drops_unsafe_or_onion(self):
+        self.assertEqual(ResultCard(source="x", title="t", url="https://example.com/a").url, "https://example.com/a")
+        self.assertIsNone(ResultCard(source="x", title="t", url="javascript:alert(1)").url)
+        self.assertIsNone(ResultCard(source="x", title="t", url="http://abcd.onion/leak").url)
+
 
 class SourceContractTests(unittest.TestCase):
     def test_cannot_use_the_base_class_directly(self):

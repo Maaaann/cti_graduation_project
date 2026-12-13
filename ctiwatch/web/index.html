@@ -3,236 +3,412 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>CTI-Watch — Threat Intelligence Platform</title>
+  <title>CTI-Watch — Threat intelligence console</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Header -->
+    <!-- Top Bar -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
             <path d="m9 12 2 2 4-4"></path>
           </svg>
         </div>
-        <div>
-          <span class="brand-name">CTI-WATCH</span>
-          <span class="brand-sub">THREAT INTELLIGENCE PLATFORM</span>
+        <div class="brand-text">
+          <span class="brand-name">CTI-Watch</span>
+          <span class="brand-sub">Threat intelligence console</span>
         </div>
       </div>
 
       <div class="topbar-actions">
-        <nav class="nav-tabs" aria-label="Primary views">
+        <nav class="nav-tabs" aria-label="Primary workspaces">
           <button class="nav-tab active" data-view="overview" type="button">Overview</button>
-          <button class="nav-tab" data-view="threats" type="button">Collected Threats</button>
+          <button class="nav-tab" data-view="ransomware" type="button">Ransomware</button>
+          <button class="nav-tab" data-view="breaches" type="button">Breaches</button>
+          <button class="nav-tab" data-view="iocs" type="button">IOCs</button>
+          <button class="nav-tab" data-view="cves" type="button">CVEs</button>
+          <button class="nav-tab" data-view="threats" type="button">Threats</button>
         </nav>
-        <div id="health-pill" class="status-pill checking">CHECKING</div>
-        <button id="open-key-btn" class="icon-btn" type="button" title="Configure API Key">API Key</button>
+
+        <div id="health-status" class="telemetry-status checking" aria-live="polite">
+          <span class="telemetry-dot" aria-hidden="true"></span>
+          <span id="health-label">Checking API</span>
+        </div>
+
+        <button id="open-key-btn" class="btn-secondary btn-icon" type="button" title="Configure API key">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="7.5" cy="15.5" r="5.5"></circle>
+            <path d="m21 2-9.6 9.6"></path>
+            <path d="m15.5 7.5 3 3L22 7l-3-3"></path>
+          </svg>
+          <span>API key</span>
+        </button>
       </div>
     </header>
 
-    <!-- OVERVIEW VIEW -->
+    <!-- ===================================================================
+         1. OVERVIEW: Centered General Search + 3 KPI Cards
+         =================================================================== -->
     <main id="view-overview" class="view active">
-      <!-- Hero Search Card -->
-      <section class="panel hero-panel">
-        <div class="hero-header">
-          <div>
-            <h1>Threat Intelligence Overview</h1>
-            <p class="muted">Monitor threats. Investigate indicators. Stay informed.</p>
+      <div class="overview-center">
+        <!-- General Unified Search -->
+        <section class="panel search-panel overview-search" aria-label="Unified indicator search">
+          <div class="overview-hero">
+            <h1>Threat intelligence search</h1>
+            <p class="subtitle">Investigate leaks, data breaches, CVEs, and malware indicators across local and external sources</p>
           </div>
-          <span id="sources-summary" class="chip chip-muted">Loading sources...</span>
+
+          <form id="search-form" class="search-bar" autocomplete="off">
+            <select id="search-type" class="search-select" aria-label="Indicator type">
+              <option value="auto">Auto</option>
+              <option value="email">Email</option>
+              <option value="domain">Domain</option>
+              <option value="ip">IP</option>
+              <option value="cve">CVE</option>
+              <option value="hash">Hash</option>
+              <option value="username">Username</option>
+              <option value="text">Text</option>
+            </select>
+
+            <div class="search-input-wrap">
+              <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8"></circle>
+                <path d="m21 21-4.3-4.3"></path>
+              </svg>
+              <input
+                id="search-input"
+                class="search-input"
+                type="text"
+                placeholder="Search CVE, email, IP, domain, or hash"
+                maxlength="200"
+                required
+              >
+              <kbd class="keycap" title="Press / to focus search">/</kbd>
+            </div>
+
+            <button id="search-submit" class="btn-primary" type="submit">Search</button>
+          </form>
+
+          <div class="source-bar overview-source-bar">
+            <div id="source-toggles" class="source-toggles" role="group" aria-label="Search providers"></div>
+            <span id="sources-summary" class="meta-mono">Loading providers</span>
+          </div>
+
+          <!-- General Search Results -->
+          <div id="search-results-wrap" class="search-results-wrap hidden">
+            <div class="results-header">
+              <div class="results-meta">
+                <strong id="results-title" class="results-heading">Search results</strong>
+                <div id="results-source-statuses" class="source-statuses"></div>
+              </div>
+              <button id="clear-results-btn" class="btn-secondary" type="button">Clear</button>
+            </div>
+            <div id="search-error" class="alert-error hidden"></div>
+            <div id="results-grid" class="results-grid"></div>
+          </div>
+        </section>
+
+        <!-- 3 KPI Cards -->
+        <section class="kpi-row" aria-label="Collection statistics">
+          <article class="kpi-card">
+            <span class="kpi-label">Collected threats</span>
+            <strong id="kpi-threats" class="kpi-value">—</strong>
+            <span id="kpi-threats-sub" class="kpi-sub">Total deduplicated records</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Critical and high</span>
+            <strong id="kpi-high-risk" class="kpi-value">—</strong>
+            <span id="kpi-high-risk-sub" class="kpi-sub">Elevated risk records</span>
+          </article>
+          <article class="kpi-card">
+            <span class="kpi-label">Last 24 hours</span>
+            <strong id="kpi-24h" class="kpi-value">—</strong>
+            <span id="kpi-24h-sub" class="kpi-sub">Recent threat intake</span>
+          </article>
+        </section>
+      </div>
+    </main>
+
+    <!-- ===================================================================
+         2. RANSOMWARE WORKSPACE (Victim claims, Negotiations, Notes, IOCs)
+         =================================================================== -->
+    <main id="view-ransomware" class="view">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h1>Ransomware intelligence</h1>
+            <p class="subtitle">Search victim claims, read negotiation chat transcripts, inspect ransom notes, and pull group IOCs via Ransomware.live</p>
+          </div>
+          <div class="sub-tabs" role="tablist" aria-label="Ransomware lookup modes">
+            <button class="sub-tab active" data-rw-mode="victims" type="button">Victim claims</button>
+            <button class="sub-tab" data-rw-mode="negotiations" type="button">Negotiations</button>
+            <button class="sub-tab" data-rw-mode="notes" type="button">Ransom notes</button>
+            <button class="sub-tab" data-rw-mode="iocs" type="button">Group IOCs</button>
+          </div>
         </div>
 
-        <form id="search-form" class="search-bar" autocomplete="off">
-          <select id="search-type" class="search-select" aria-label="Search type">
-            <option value="auto">Auto</option>
-            <option value="email">Email</option>
-            <option value="domain">Domain</option>
-            <option value="ip">IP</option>
-            <option value="cve">CVE</option>
-            <option value="hash">Hash</option>
-            <option value="username">Username</option>
-            <option value="text">Text</option>
+        <!-- Syntax Guide -->
+        <div id="rw-syntax" class="syntax-box"></div>
+
+        <!-- Form: Victim claims -->
+        <form id="rw-victims-form" class="search-bar" autocomplete="off">
+          <select id="rw-victims-type" class="search-select" aria-label="Victim query type">
+            <option value="text">Keyword / group</option>
+            <option value="domain">Victim domain</option>
           </select>
-          <input
-            id="search-input"
-            class="search-input"
-            type="text"
-            placeholder="Search CVE, email, IP, domain, hash, or malware family..."
-            maxlength="200"
-            required
-          >
-          <button id="search-submit" class="btn-primary" type="submit">SEARCH</button>
+          <div class="search-input-wrap">
+            <input id="rw-victims-input" class="search-input" type="text" placeholder="Enter victim name, domain, or group (e.g. lockbit)" required>
+          </div>
+          <button id="rw-victims-submit" class="btn-primary" type="submit">Search claims</button>
         </form>
 
-        <div class="source-bar">
-          <span class="source-bar-label">Sources:</span>
-          <div id="source-toggles" class="source-toggles"></div>
-        </div>
-
-        <!-- Live Search Results (hidden until a search runs) -->
-        <div id="search-results-wrap" class="search-results-wrap hidden">
-          <div class="results-header">
-            <div class="results-meta">
-              <strong id="results-title">Search Results</strong>
-              <div id="results-source-statuses" class="source-statuses"></div>
-            </div>
-            <button id="clear-results-btn" class="btn-ghost" type="button">Clear</button>
+        <!-- Form: Negotiations -->
+        <form id="rw-neg-form" class="search-bar hidden" autocomplete="off">
+          <div class="search-input-wrap">
+            <input id="rw-neg-group" class="search-input" type="text" placeholder="Group name (leave blank to list all groups, e.g. lockbit)">
           </div>
-          <div id="search-error" class="alert-error hidden"></div>
-          <div id="results-grid" class="results-grid"></div>
-        </div>
-      </section>
-
-      <!-- 3 KPI Stat Cards -->
-      <section class="kpi-grid" aria-label="Platform statistics">
-        <article class="kpi-card">
-          <span class="kpi-label">Threats</span>
-          <strong id="kpi-threats" class="kpi-value">—</strong>
-          <span id="kpi-threats-sub" class="kpi-sub">Collected</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Critical &amp; High</span>
-          <strong id="kpi-high-risk" class="kpi-value accent-text">—</strong>
-          <span id="kpi-high-risk-sub" class="kpi-sub">Risk level</span>
-        </article>
-        <article class="kpi-card">
-          <span class="kpi-label">Last 24h</span>
-          <strong id="kpi-24h" class="kpi-value">—</strong>
-          <span id="kpi-24h-sub" class="kpi-sub">Recent sightings</span>
-        </article>
-      </section>
-
-      <!-- Intelligence Feeds -->
-      <div class="section-heading">
-        <h2>Intelligence Feeds</h2>
-        <span class="muted small">Click any CVE or IOC to investigate</span>
-      </div>
-
-      <!-- 01 / Latest Ransomware Leaks -->
-      <section class="panel feed-panel">
-        <div class="feed-header">
-          <div>
-            <h3><span class="feed-num">01 /</span> Latest Ransomware &amp; Data Leaks</h3>
-            <p class="muted small">Victim claims · Threat actors · Discovery dates</p>
+          <div class="search-input-wrap border-left">
+            <input id="rw-neg-chat" class="search-input" type="text" placeholder="Optional chat ID (leave blank to list chats)">
           </div>
-          <span class="pill pill-danger">LIVE FEED</span>
-        </div>
-        <div id="feed-ransomware" class="feed-list">
-          <p class="empty-msg">Loading leaks...</p>
-        </div>
-      </section>
+          <button id="rw-neg-submit" class="btn-primary" type="submit">Fetch</button>
+        </form>
 
-      <!-- 02 / Latest CVEs & 03 / C2 IOC Feed -->
-      <div class="two-col">
-        <section class="panel feed-panel">
-          <div class="feed-header">
-            <div>
-              <h3><span class="feed-num">02 /</span> Latest CVEs</h3>
-              <p class="muted small">Vulnerability summary and CVSS severity</p>
-            </div>
-            <span class="pill pill-high">CVE 5.0</span>
+        <!-- Form: Ransom notes -->
+        <form id="rw-notes-form" class="search-bar hidden" autocomplete="off">
+          <div class="search-input-wrap">
+            <input id="rw-notes-group" class="search-input" type="text" placeholder="Group name (leave blank to list all groups, e.g. lockbit)">
           </div>
-          <div id="feed-cves" class="feed-list">
-            <p class="empty-msg">Loading CVEs...</p>
+          <div class="search-input-wrap border-left">
+            <input id="rw-notes-name" class="search-input" type="text" placeholder="Optional note filename (leave blank to list notes)">
           </div>
-        </section>
+          <button id="rw-notes-submit" class="btn-primary" type="submit">Fetch</button>
+        </form>
 
-        <section class="panel feed-panel">
-          <div class="feed-header">
-            <div>
-              <h3><span class="feed-num">03 /</span> C2 IOC Feed</h3>
-              <p class="muted small">IP addresses · Domains · Malware families</p>
-            </div>
-            <span class="pill pill-info">INDICATORS</span>
+        <!-- Form: Group IOCs -->
+        <form id="rw-iocs-form" class="search-bar hidden" autocomplete="off">
+          <div class="search-input-wrap">
+            <input id="rw-iocs-group" class="search-input" type="text" placeholder="Ransomware group name (e.g. lockbit, akira, blackbasta)" required>
           </div>
-          <div id="feed-iocs" class="feed-list">
-            <p class="empty-msg">Loading indicators...</p>
-          </div>
-        </section>
-      </div>
+          <button id="rw-iocs-submit" class="btn-primary" type="submit">Fetch IOCs</button>
+        </form>
 
-      <!-- Latest Intelligence News -->
-      <div class="section-heading">
-        <h2>Latest Intelligence News</h2>
-        <button id="refresh-news-btn" class="btn-ghost" type="button">Refresh News</button>
-      </div>
-
-      <section class="panel feed-panel">
-        <div class="feed-header">
-          <span class="pill pill-accent">THREAT NEWS</span>
-          <span class="muted small">The Hacker News · BleepingComputer · CISA</span>
-        </div>
-        <div id="feed-news" class="feed-list">
-          <p class="empty-msg">Loading cybersecurity headlines...</p>
-        </div>
+        <!-- Ransomware Results Area -->
+        <div id="rw-error" class="alert-error hidden"></div>
+        <div id="rw-results" class="workspace-results"></div>
       </section>
     </main>
 
-    <!-- COLLECTED THREATS VIEW -->
+    <!-- ===================================================================
+         3. BREACHES & INFOSTEALERS WORKSPACE (XposedOrNot + FireIntel + Local)
+         =================================================================== -->
+    <main id="view-breaches" class="view">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h1>Breaches and infostealer exposure</h1>
+            <p class="subtitle">Check emails, company domains, and usernames against XposedOrNot data breaches, FireIntel stealer logs, and local Telegram records</p>
+          </div>
+          <span class="meta-mono">XposedOrNot · FireIntel · Local</span>
+        </div>
+
+        <div class="syntax-box">
+          <div class="syntax-row">
+            <span class="syntax-label">Syntax</span>
+            <span class="meta-text">Email: <code>user@domain.com</code> · Company domain: <code>canva.com</code> · Username: <code>john_doe</code></span>
+          </div>
+          <div class="syntax-examples">
+            <span class="syntax-label">Try</span>
+            <button class="example-chip" type="button" data-fill-ws="breaches" data-fill-type="domain" data-fill-q="canva.com">canva.com</button>
+            <button class="example-chip" type="button" data-fill-ws="breaches" data-fill-type="domain" data-fill-q="adobe.com">adobe.com</button>
+            <button class="example-chip" type="button" data-fill-ws="breaches" data-fill-type="email" data-fill-q="test@example.com">test@example.com</button>
+          </div>
+        </div>
+
+        <form id="ws-breaches-form" class="search-bar" autocomplete="off">
+          <select id="ws-breaches-type" class="search-select" aria-label="Breach lookup type">
+            <option value="email">Email address</option>
+            <option value="domain">Company domain</option>
+            <option value="username">Username</option>
+          </select>
+          <div class="search-input-wrap">
+            <input id="ws-breaches-input" class="search-input" type="text" placeholder="Enter email, domain, or username" maxlength="200" required>
+          </div>
+          <button id="ws-breaches-submit" class="btn-primary" type="submit">Check exposure</button>
+        </form>
+
+        <div class="source-bar">
+          <span class="source-bar-label">Providers</span>
+          <div id="ws-breaches-sources" class="source-toggles"></div>
+        </div>
+
+        <div id="ws-breaches-error" class="alert-error hidden"></div>
+        <div id="ws-breaches-statuses" class="source-statuses workspace-statuses"></div>
+        <div id="ws-breaches-results" class="results-grid workspace-results"></div>
+      </section>
+    </main>
+
+    <!-- ===================================================================
+         4. IOC WORKSPACE (ThreatFox + Local)
+         =================================================================== -->
+    <main id="view-iocs" class="view">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h1>Malware and botnet IOC lookup</h1>
+            <p class="subtitle">Investigate IPs, domains, file hashes, and malware families across ThreatFox (abuse.ch) and local Telegram IOCs</p>
+          </div>
+          <span class="meta-mono">ThreatFox · Local</span>
+        </div>
+
+        <div class="syntax-box">
+          <div class="syntax-row">
+            <span class="syntax-label">Syntax</span>
+            <span class="meta-text">IP: <code>203.0.113.10</code> (defanged <code>1[.]2[.]3[.]4</code> works) · Hash: MD5 or SHA-256 · Malware family: select Text</span>
+          </div>
+          <div class="syntax-examples">
+            <span class="syntax-label">Try</span>
+            <button class="example-chip" type="button" data-fill-ws="iocs" data-fill-type="text" data-fill-q="Cobalt Strike">Cobalt Strike</button>
+            <button class="example-chip" type="button" data-fill-ws="iocs" data-fill-type="text" data-fill-q="RedLine">RedLine</button>
+            <button class="example-chip" type="button" data-fill-ws="iocs" data-fill-type="ip" data-fill-q="8.8.8.8">8.8.8.8</button>
+          </div>
+        </div>
+
+        <form id="ws-iocs-form" class="search-bar" autocomplete="off">
+          <select id="ws-iocs-type" class="search-select" aria-label="IOC type">
+            <option value="ip">IP address</option>
+            <option value="domain">Domain</option>
+            <option value="hash">File hash (MD5 / SHA-256)</option>
+            <option value="text">Malware family</option>
+          </select>
+          <div class="search-input-wrap">
+            <input id="ws-iocs-input" class="search-input" type="text" placeholder="Enter IP, domain, file hash, or malware family" maxlength="200" required>
+          </div>
+          <button id="ws-iocs-submit" class="btn-primary" type="submit">Lookup IOC</button>
+        </form>
+
+        <div class="source-bar">
+          <span class="source-bar-label">Providers</span>
+          <div id="ws-iocs-sources" class="source-toggles"></div>
+        </div>
+
+        <div id="ws-iocs-error" class="alert-error hidden"></div>
+        <div id="ws-iocs-statuses" class="source-statuses workspace-statuses"></div>
+        <div id="ws-iocs-results" class="results-grid workspace-results"></div>
+      </section>
+    </main>
+
+    <!-- ===================================================================
+         5. CVE WORKSPACE (CIRCL Vulnerability-Lookup + Local)
+         =================================================================== -->
+    <main id="view-cves" class="view">
+      <section class="panel">
+        <div class="panel-header">
+          <div>
+            <h1>CVE vulnerability lookup</h1>
+            <p class="subtitle">Retrieve official CVE 5.0 title, summary, CVSS severity, CWE, and publish date from CIRCL alongside Telegram exploit mentions</p>
+          </div>
+          <span class="meta-mono">CIRCL CVE 5.0 · Local</span>
+        </div>
+
+        <div class="syntax-box">
+          <div class="syntax-row">
+            <span class="syntax-label">Syntax</span>
+            <span class="meta-text">Format: <code>CVE-YYYY-NNNN</code> (case-insensitive, e.g. <code>cve-2024-3094</code>)</span>
+          </div>
+          <div class="syntax-examples">
+            <span class="syntax-label">Try</span>
+            <button class="example-chip" type="button" data-fill-ws="cves" data-fill-type="cve" data-fill-q="CVE-2024-3094">CVE-2024-3094</button>
+            <button class="example-chip" type="button" data-fill-ws="cves" data-fill-type="cve" data-fill-q="CVE-2021-44228">CVE-2021-44228</button>
+            <button class="example-chip" type="button" data-fill-ws="cves" data-fill-type="cve" data-fill-q="CVE-2026-98432">CVE-2026-98432</button>
+          </div>
+        </div>
+
+        <form id="ws-cves-form" class="search-bar" autocomplete="off">
+          <div class="search-input-wrap">
+            <input id="ws-cves-input" class="search-input" type="text" placeholder="Enter CVE identifier (e.g. CVE-2024-3094)" maxlength="40" required>
+          </div>
+          <button id="ws-cves-submit" class="btn-primary" type="submit">Lookup CVE</button>
+        </form>
+
+        <div id="ws-cves-error" class="alert-error hidden"></div>
+        <div id="ws-cves-statuses" class="source-statuses workspace-statuses"></div>
+        <div id="ws-cves-results" class="results-grid workspace-results"></div>
+      </section>
+    </main>
+
+    <!-- ===================================================================
+         6. COLLECTED THREATS WORKSPACE (Telegram MongoDB browser)
+         =================================================================== -->
     <main id="view-threats" class="view">
       <section class="panel">
         <div class="feed-header">
           <div>
-            <h1>Collected Telegram Threats</h1>
-            <p class="muted small">Classified and risk-scored messages stored in MongoDB</p>
+            <h1>Collected Telegram threats</h1>
+            <p class="subtitle-sm">Classified and risk-scored records stored in MongoDB</p>
           </div>
           <div class="filters-row">
-            <select id="filter-category" class="filter-select" aria-label="Filter category">
-              <option value="">All Categories</option>
+            <select id="filter-category" class="filter-select" aria-label="Filter by category">
+              <option value="">All categories</option>
               <option value="ransomware">Ransomware</option>
-              <option value="data_breach">Data Breach</option>
-              <option value="credential_leak">Credential Leak</option>
+              <option value="data_breach">Data breach</option>
+              <option value="credential_leak">Credential leak</option>
               <option value="exploit_cve">Exploit / CVE</option>
               <option value="irrelevant">Irrelevant</option>
             </select>
-            <select id="filter-risk" class="filter-select" aria-label="Filter risk level">
-              <option value="">All Risk Levels</option>
+            <select id="filter-risk" class="filter-select" aria-label="Filter by risk level">
+              <option value="">All risk levels</option>
               <option value="CRITICAL">Critical</option>
               <option value="HIGH">High</option>
               <option value="MEDIUM">Medium</option>
               <option value="LOW">Low</option>
             </select>
-            <select id="filter-sort" class="filter-select" aria-label="Sort threats">
-              <option value="newest">Newest First</option>
-              <option value="risk">Highest Risk</option>
-              <option value="sightings">Most Sightings</option>
+            <select id="filter-sort" class="filter-select" aria-label="Sort order">
+              <option value="newest">Newest first</option>
+              <option value="risk">Highest risk</option>
+              <option value="sightings">Most sightings</option>
             </select>
           </div>
         </div>
 
         <div id="threats-list" class="feed-list">
-          <p class="empty-msg">Loading collected threats...</p>
+          <p class="empty-msg">Loading collected threats</p>
         </div>
 
         <div class="pagination">
-          <button id="prev-page-btn" class="btn-ghost" type="button" disabled>Previous</button>
-          <span id="page-info" class="muted small">Page 1</span>
-          <button id="next-page-btn" class="btn-ghost" type="button" disabled>Next</button>
+          <button id="prev-page-btn" class="btn-secondary" type="button" disabled>Previous</button>
+          <span id="page-info" class="meta-mono">Page 1</span>
+          <button id="next-page-btn" class="btn-secondary" type="button" disabled>Next</button>
         </div>
       </section>
     </main>
 
     <footer class="footer">
-      CTI-WATCH · AI-POWERED THREAT MONITORING &amp; TRIAGE PROTOTYPE · ARAB OPEN UNIVERSITY
+      <span>CTI-Watch</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span>Threat monitoring and indicator triage</span>
+      <span class="footer-sep" aria-hidden="true">·</span>
+      <span>Arab Open University</span>
     </footer>
   </div>
 
   <!-- API Key Modal -->
   <div id="key-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="key-modal-title">
     <div class="modal-card">
-      <h3 id="key-modal-title">Connect to CTI-Watch API</h3>
-      <p class="muted small">Enter your <code>API_KEY</code> from <code>.env</code>. It is stored only in this browser tab's session storage.</p>
+      <div class="modal-header">
+        <h3 id="key-modal-title">Connect to CTI-Watch API</h3>
+      </div>
+      <p class="subtitle-sm">Enter your <code>API_KEY</code> from <code>.env</code>. It is stored only in this browser tab's session storage.</p>
       <div id="key-error" class="alert-error hidden"></div>
       <form id="key-form" class="modal-form">
-        <input id="key-input" class="search-input" type="password" placeholder="Paste your X-API-Key..." required>
+        <input id="key-input" class="modal-input" type="password" placeholder="Paste your X-API-Key" required>
         <div class="modal-actions">
-          <button id="cancel-key-btn" class="btn-ghost" type="button">Cancel</button>
+          <button id="cancel-key-btn" class="btn-secondary" type="button">Cancel</button>
           <button class="btn-primary" type="submit">Connect</button>
         </div>
       </form>
@@ -242,12 +418,18 @@
   <!-- Threat Detail Modal -->
   <div id="detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detail-title">
     <div class="modal-card modal-wide">
-      <div class="feed-header">
+      <div class="modal-header">
         <div>
-          <h3 id="detail-title">Threat Details</h3>
-          <p id="detail-meta" class="muted small"></p>
+          <h3 id="detail-title">Threat details</h3>
+          <p id="detail-meta" class="meta-mono"></p>
         </div>
-        <button id="close-detail-btn" class="btn-ghost" type="button">Close</button>
+        <button id="close-detail-btn" class="btn-secondary btn-icon" type="button" aria-label="Close threat details">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 6 6 18"></path>
+            <path d="m6 6 12 12"></path>
+          </svg>
+          <span>Close</span>
+        </button>
       </div>
       <div id="detail-body" class="detail-body"></div>
     </div>

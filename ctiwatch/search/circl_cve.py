@@ -356,4 +356,5 @@ class CirclCveSource(Source):
             data_types=data_types or ["cve"],
             snippet=sanitize_for_html(fields["summary"]),
             ref=cve_id,
+            url=f"https://vulnerability.circl.lu/vuln/{quote(cve_id, safe='')}",
         )

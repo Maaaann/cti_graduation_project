@@ -310,7 +310,7 @@ class RansomwareLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([s["name"] for s in default_res["sources"]], ["local"])
         self.assertEqual(len(self.requests), 0)
 
-        # Explicit opt-in -> queries Ransomware.live and returns ResultCard
+        # Explicit opt-in -> queries Ransomware.live and returns ResultCard with safe clearnet URL
         optin_res = client2.post(
             "/search",
             json={"query": "targetcorp.com", "sources": ["local", "ransomware_live"]},
@@ -319,6 +319,48 @@ class RansomwareLiveTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([s["name"] for s in optin_res["sources"]], ["local", "ransomware_live"])
         self.assertEqual(optin_res["total"], 1)
         self.assertEqual(optin_res["results"][0]["source"], "ransomware_live")
+        self.assertEqual(optin_res["results"][0]["url"], "https://www.ransomware.live/group/lockbit3")
+
+    def test_ransomware_explorer_routes(self):
+        def handler(req: httpx.Request):
+            if req.url.path == "/negotiations":
+                return httpx.Response(200, json=["lockbit"])
+            if req.url.path == "/negotiations/lockbit":
+                return httpx.Response(200, json=["20231015_abc123"])
+            if req.url.path == "/negotiations/lockbit/20231015_abc123":
+                return httpx.Response(200, json=SAMPLE_NEGOTIATION)
+            if req.url.path == "/ransomnotes/lockbit":
+                return httpx.Response(200, json=["Restore-My-Files.txt"])
+            if req.url.path == "/ransomnotes/lockbit/Restore-My-Files.txt":
+                return httpx.Response(200, json=SAMPLE_NOTE)
+            if req.url.path == "/iocs/lockbit":
+                return httpx.Response(200, json=SAMPLE_IOCS)
+            return httpx.Response(404)
+
+        from ctiwatch.search.local import LocalSource
+        reg = Registry()
+        reg.register(LocalSource(self.storage))
+        reg.register(self.make_source(handler))
+        client = TestClient(create_app(store=self.storage, api_key="api-key", registry=reg))
+        h = {"X-API-Key": "api-key"}
+
+        # Requires X-API-Key
+        self.assertEqual(client.get("/ransomware/negotiations").status_code, 401)
+        self.assertEqual(client.get("/ransomware/negotiations", headers=h).json()["mode"], "groups")
+        self.assertEqual(client.get("/ransomware/negotiations?group=lockbit", headers=h).json()["mode"], "chats")
+        detail = client.get("/ransomware/negotiations?group=lockbit&chat_id=20231015_abc123", headers=h).json()
+        self.assertEqual(detail["mode"], "detail")
+        self.assertEqual(detail["data"]["raw_payload"], SAMPLE_NEGOTIATION)
+
+        notes = client.get("/ransomware/ransomnotes?group=lockbit", headers=h).json()
+        self.assertEqual(notes["mode"], "notes")
+        note_detail = client.get("/ransomware/ransomnotes?group=lockbit&note_name=Restore-My-Files.txt", headers=h).json()
+        self.assertEqual(note_detail["mode"], "detail")
+        self.assertEqual(note_detail["data"]["record_type"], "ransom_note")
+
+        iocs = client.get("/ransomware/iocs/lockbit", headers=h).json()
+        self.assertEqual(iocs["group"], "lockbit")
+        self.assertEqual(iocs["data"]["raw_payload"], SAMPLE_IOCS)
 
 
 if __name__ == "__main__":
