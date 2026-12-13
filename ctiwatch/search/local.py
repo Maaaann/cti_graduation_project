@@ -14,7 +14,7 @@ MAX_RESULTS = 20
 
 class LocalSource(Source):
     name = "local"
-    description = "Messages collected by CTIWatch (Telegram), stored in your MongoDB"
+    description = "Messages collected by CTIWatch (Telegram & Dark Web), stored in your MongoDB"
     accepts = ("email", "domain", "ip", "cve", "hash", "username", "text")
     external = False
 
@@ -43,6 +43,9 @@ class LocalSource(Source):
         data_types = sorted((item.get("ioc_summary") or {}).keys())
         if item.get("files"):
             data_types.append("files")
+        for sig in item.get("signals") or []:
+            if sig not in data_types:
+                data_types.append(sig)
         return ResultCard(
             source="local",
             title=f"{category.replace('_', ' ')} in {channel}",

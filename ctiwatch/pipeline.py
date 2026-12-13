@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from ctiwatch import config
-from ctiwatch.classifier import classify
+from ctiwatch.classifier import classify, detect_signals
 from ctiwatch.cleaner import (clean_text, detect_language, filename_to_words,
                               fingerprint)
 from ctiwatch.ioc_extractor import IOCExtractor
@@ -56,8 +56,10 @@ class Pipeline:
             "language": detect_language(clean),
             "fingerprint": fp,
             "iocs": iocs,
+            "ioc_values": sorted({i["value"] for i in iocs}),
             "rejected_candidates": extraction["rejected"],
             "ioc_summary": dict(Counter(i["type"] for i in iocs)),
+            "signals": detect_signals(clean, iocs, files),
             "category": result["category"],
             "confidence": result["confidence"],
             "classifier_method": result["method"],

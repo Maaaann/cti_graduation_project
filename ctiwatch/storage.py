@@ -145,6 +145,8 @@ class MongoStorage:
         self.processed.create_index([("collected_at_dt", -1)])
         self.processed.create_index([("risk_score", -1)])
         self.processed.create_index([("iocs.type", 1), ("iocs.value", 1)])   # IOC and CVE lookups
+        self.processed.create_index("ioc_values")                            # easy flat lookup in Compass
+        self.processed.create_index("signals")                               # leak-signal tags
         self.provider_records.create_index(
             [("source", 1), ("record_type", 1), ("external_id", 1)], unique=True
         )
@@ -245,7 +247,26 @@ class MongoStorage:
         return value.strip()
 
     @staticmethod
-    def _public(doc, summary=False):
+    def _snippet(text, term=None, max_len=300):
+        """Return up to max_len chars, centered around `term` when it appears in text."""
+        text = text or ""
+        if len(text) <= max_len or not term:
+            return text[:max_len]
+        idx = text.lower().find(str(term).lower())
+        if idx == -1:
+            return text[:max_len]
+        half = (max_len - len(term)) // 2
+        start = max(0, idx - max(20, half))
+        end = min(len(text), start + max_len)
+        snippet = text[start:end].strip()
+        if start > 0:
+            snippet = "..." + snippet
+        if end < len(text):
+            snippet = snippet + "..."
+        return snippet[:max_len]
+
+    @classmethod
+    def _public(cls, doc, summary=False, snippet_term=None):
         """What the API may show: no internal fields. The id is the message fingerprint."""
         doc = dict(doc)
         doc["id"] = doc.pop("_id")
@@ -254,17 +275,17 @@ class MongoStorage:
         if summary:                                     # list view: short and light
             doc.pop("rejected_candidates", None)
             doc.pop("message_raw", None)
-            doc["message_clean"] = (doc.get("message_clean") or "")[:300]
+            doc["message_clean"] = cls._snippet(doc.get("message_clean"), snippet_term)
         return doc
 
-    def _paged(self, query, sort, page, page_size):
+    def _paged(self, query, sort, page, page_size, snippet_term=None):
         page = max(1, int(page))
         page_size = min(max(1, int(page_size)), MAX_PAGE_SIZE)
         total = self.processed.count_documents(query)
         cursor = (self.processed.find(query).sort(sort)
                   .skip((page - 1) * page_size).limit(page_size))
         return {
-            "items": [self._public(d, summary=True) for d in cursor],
+            "items": [self._public(d, summary=True, snippet_term=snippet_term) for d in cursor],
             "total": total,
             "page": page,
             "page_size": page_size,
@@ -340,7 +361,7 @@ class MongoStorage:
         if not value:
             raise ValueError("value is empty")
         query = {"iocs": {"$elemMatch": {"type": {"$in": ioc_types}, "value": value}}}
-        return self._paged(query, SORTS["newest"], page, page_size)
+        return self._paged(query, SORTS["newest"], page, page_size, snippet_term=value)
 
     def search_text(self, text, field="message_clean", page=1, page_size=DEFAULT_PAGE_SIZE):
         """Every word must appear (case-insensitive). Words are escaped, so they are
@@ -352,7 +373,7 @@ class MongoStorage:
         if not words:
             raise ValueError("text is empty")
         query = {"$and": [{field: {"$regex": re.escape(w), "$options": "i"}} for w in words]}
-        return self._paged(query, SORTS["newest"], page, page_size)
+        return self._paged(query, SORTS["newest"], page, page_size, snippet_term=words[0])
 
     def stats(self, days=7):
         days = min(max(1, int(days)), 90)

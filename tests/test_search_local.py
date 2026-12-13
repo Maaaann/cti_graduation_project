@@ -94,6 +94,13 @@ class LocalSearchTests(unittest.TestCase):
             self.storage.save_processed(doc(f"bulk{i}", "bulkword here"))
         self.assertEqual(len(self.source.search("text", "bulkword")), 20)
 
+    def test_snippet_centers_around_matched_company_word(self):
+        long_text = ("padding " * 80) + "targetcompany database leaked here" + (" trailing" * 80)
+        self.storage.save_processed(doc("long1", long_text))
+        cards = self.source.search("text", "targetcompany")
+        self.assertEqual(len(cards), 1)
+        self.assertIn("targetcompany database leaked here", cards[0].snippet)
+
     def test_source_declaration(self):
         self.assertFalse(self.source.external)
         self.assertTrue(self.source.is_configured())

@@ -10,7 +10,8 @@
 
 ## Run
     python scripts/login_qr.py                   log in to Telegram by QR code (first time)
-    python run_collector.py                      live collection + automatic processing (Ctrl+C to stop)
+    python run_collector.py                      live Telegram collection + automatic processing (Ctrl+C to stop)
+    python run_darkweb.py --once                 collect .onion URLs from onion_urls.txt via Tor (--once or loop)
     python run_batch.py                          re-process raw data (--reset to rebuild)
     python scripts/migrate_files_to_mongo.py     copy raw JSONL files into MongoDB
     python run_api.py                            start Dashboard (http://127.0.0.1:8000) & API docs (/docs)

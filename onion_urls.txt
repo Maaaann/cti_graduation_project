@@ -1,0 +1,7 @@
+# One public .onion URL per line (full http:// or https:// address).
+# Lines starting with # are ignored. Only .onion URLs are accepted.
+# Example:
+# http://exampleonionaddress.onion/
+
+http://nongzecboljwv3yfndkggsybsglfrkffw7bvk2zemuteoxe6etpusnad.onion/
+http://nongzecboljwv3yfndkggsybsglfrkffw7bvk2zemuteoxe6etpusnad.onion/#leaked

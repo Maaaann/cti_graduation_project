@@ -16,6 +16,7 @@ if load_dotenv:
 DATA_DIR = Path(os.getenv("CTIWATCH_DATA_DIR", BASE_DIR / "data"))
 LOG_DIR = BASE_DIR / "logs"
 CHANNELS_FILE = BASE_DIR / "channels.txt"
+ONION_URLS_FILE = BASE_DIR / "onion_urls.txt"
 SESSION_PATH = str(BASE_DIR / "ctiwatch_session")   # Telethon login session
 
 # Telegram credentials
@@ -50,6 +51,11 @@ COLLECT_INTERVAL_SECONDS = int(os.getenv("COLLECT_INTERVAL_SECONDS", "600"))
 FETCH_LIMIT = int(os.getenv("FETCH_LIMIT", "100"))
 DELAY_BETWEEN_CHANNELS = 3
 
+# Dark web collector (Tor SOCKS5h proxy: 9050 = Tor service, 9150 = Tor Browser)
+TOR_PROXY = os.getenv("TOR_PROXY", "socks5h://127.0.0.1:9050")
+DARKWEB_INTERVAL_SECONDS = int(os.getenv("DARKWEB_INTERVAL_SECONDS", "900"))
+DARKWEB_WORKERS = int(os.getenv("DARKWEB_WORKERS", "4"))
+
 # Pipeline behaviour
 MIN_CLEAN_CHARS = 15              # skip text messages shorter than this
 MIN_CLEAN_CHARS_WITH_FILES = 8    # file posts have short text, so the bar is lower
@@ -71,3 +77,16 @@ def load_channels():
         if line and not line.startswith("#"):
             channels.append(normalize_channel(line))
     return channels
+
+
+def load_onion_urls(path=None):
+    """Read target .onion URLs from onion_urls.txt (blank lines and # comments are ignored)."""
+    target = Path(path) if path else ONION_URLS_FILE
+    if not target.exists():
+        return []
+    urls = []
+    for line in target.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            urls.append(line)
+    return urls

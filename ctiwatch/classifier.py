@@ -19,6 +19,33 @@ RULES = {
     "data_breach": r"database|\bdb\b|dump|breach|\bleak(ed|s)?\b|records|\bsql\b",
 }
 
+# Safe high-level threat signal tags (flags mentions ONLY — never stores secrets or card numbers).
+SIGNAL_RULES = {
+    "credentials": r"\bcombo\b|stealer|credentials?|passwords?|\blogins?\b|cookies",
+    "database_dump": r"database|\bsql\b|\bdump\b|breach|\bleak(ed|s)?\b|\brecords\b",
+    "ransomware": r"ransom|lockbit|blackcat|alphv|\bclop\b|\bconti\b|\bakira\b|encryptor",
+    "exploit_cve": r"\bcve-\d{4}-\d+|\b0-?day\b|\bpoc\b|\bexploit\b|\brce\b",
+    "financial_bin_cards": r"\bbins?\b|\bcvv\b|\bfullz\b|credit\s*cards?|cc\s*dump|bank\s*logs?|\biban\b|\bswift\b",
+    "intellectual_property": r"source\s*code|blueprints?|proprietary|internal\s*docs?|confidential|trade\s*secrets?|git\s*repo",
+}
+
+
+def detect_signals(text, iocs=None, files=None):
+    """Return sorted list of safe threat-signal tags mentioned in a post."""
+    t = (text or "").lower()
+    tags = {name for name, pattern in SIGNAL_RULES.items() if re.search(pattern, t)}
+    if iocs:
+        types = {i.get("type") for i in iocs}
+        if "cve" in types:
+            tags.add("exploit_cve")
+        if "email" in types:
+            tags.add("credentials")
+    if files:
+        names = " ".join((f.get("filename") or "").lower() for f in files)
+        if any(ext in names for ext in (".sql", ".csv", ".db")):
+            tags.add("database_dump")
+    return sorted(tags)
+
 
 def classify(text, iocs=None):
     """Return the category with the most keyword hits. Same interface as the future model."""
