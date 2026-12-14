@@ -5,8 +5,19 @@
 (() => {
   const KEY_STORAGE = "ctiwatch_api_key";
 
+  const SOURCE_LABELS = {
+    local: "Local DB",
+    ransomware_live: "Ransomware.live",
+    fireintel: "FireIntel",
+    xposedornot: "XposedOrNot",
+    threatfox: "ThreatFox",
+    circl_cve: "CIRCL CVE",
+  };
+
   const state = {
     sources: [],
+    stats: null,
+    openKpi: null,
     selectedSources: new Set(["local"]),
     wsSources: {
       breaches: new Set(["local", "xposedornot", "fireintel"]),
@@ -231,21 +242,26 @@
     }
   }
 
-  // ---- Health & Sources --------------------------------------------------
-  async function loadHealth() {
-    const wrap = $("health-status");
-    const label = $("health-label");
-    try {
-      await apiFetch("/health", { noAuth: true });
-      wrap.className = "telemetry-status online";
-      label.textContent = "System online";
-    } catch {
-      wrap.className = "telemetry-status offline";
-      label.textContent = "API offline";
+  // ---- Sources -----------------------------------------------------------
+  function sourceDisplayName(name) {
+    return SOURCE_LABELS[name] || name;
+  }
+
+  function updateProviderBadge() {
+    const badge = $("provider-count-badge");
+    if (!badge) return;
+    const configured = state.sources.filter((s) => s.configured).length;
+    const chosen = state.selectedSources.size;
+    if (chosen === 1 && state.selectedSources.has("local")) {
+      badge.textContent = "Local DB";
+    } else if (configured > 0 && chosen === configured) {
+      badge.textContent = `All (${chosen})`;
+    } else {
+      badge.textContent = `${chosen} selected`;
     }
   }
 
-  function renderSourceToggles(container, allowedNames, activeSet) {
+  function renderSourceToggles(container, allowedNames, activeSet, onChange) {
     container.replaceChildren();
     const list = allowedNames
       ? state.sources.filter((s) => allowedNames.includes(s.name))
@@ -257,7 +273,7 @@
       btn.type = "button";
       btn.setAttribute("aria-pressed", activeSet.has(src.name) ? "true" : "false");
       btn.title = `${src.description} (accepts: ${src.accepts.join(", ")})`;
-      btn.append(el("span", "source-dot"), el("span", "", src.name));
+      btn.append(el("span", "source-dot"), el("span", "", sourceDisplayName(src.name)));
 
       if (!src.configured) {
         btn.classList.add("disabled");
@@ -276,6 +292,7 @@
             btn.classList.add("active");
             btn.setAttribute("aria-pressed", "true");
           }
+          if (onChange) onChange();
         });
       }
       container.append(btn);
@@ -288,26 +305,215 @@
     const configuredCount = sources.filter((s) => s.configured).length;
     $("sources-summary").textContent = `${configuredCount} of ${sources.length} providers configured`;
 
-    renderSourceToggles($("source-toggles"), null, state.selectedSources);
+    renderSourceToggles($("source-toggles"), null, state.selectedSources, updateProviderBadge);
     renderSourceToggles($("ws-breaches-sources"), ["local", "xposedornot", "fireintel"], state.wsSources.breaches);
     renderSourceToggles($("ws-iocs-sources"), ["local", "threatfox"], state.wsSources.iocs);
+    updateProviderBadge();
   }
 
-  // ---- KPIs --------------------------------------------------------------
+  // ---- KPIs & Inline Detail Drawer ---------------------------------------
+  function makeBarRow(label, valueText, pct, fillClass = "", titleAttr = "") {
+    const row = el("div", "drawer-row");
+    const head = el("div", "drawer-row-head");
+    const lbl = el("span", "", label);
+    if (titleAttr) lbl.title = titleAttr;
+    head.append(lbl, el("span", "drawer-row-val", valueText));
+
+    const track = el("div", "drawer-track");
+    const fill = el("div", fillClass ? `drawer-fill ${fillClass}` : "drawer-fill");
+    fill.style.width = `${Math.max(0, Math.min(100, Math.round(pct)))}%`;
+    track.append(fill);
+
+    row.append(head, track);
+    return row;
+  }
+
+  function makeDrawerSection(title, rows) {
+    const sec = el("div", "drawer-section");
+    sec.append(el("h4", "drawer-section-title", title));
+    const list = el("div", "drawer-list");
+    if (!rows.length) {
+      list.append(el("span", "meta-text", "No data recorded yet"));
+    } else {
+      rows.forEach((r) => list.append(r));
+    }
+    sec.append(list);
+    return sec;
+  }
+
+  function jumpToThreatsFilter(riskLevel = "") {
+    $("filter-category").value = "";
+    $("filter-risk").value = riskLevel;
+    $("filter-sort").value = "newest";
+    switchView("threats");
+  }
+
+  function closeKpiDrawer() {
+    state.openKpi = null;
+    const drawer = $("kpi-drawer");
+    if (drawer) drawer.classList.add("hidden");
+    document.querySelectorAll(".kpi-interactive").forEach((card) => {
+      card.setAttribute("aria-expanded", "false");
+    });
+  }
+
+  function renderKpiDrawer(kpiKey) {
+    const drawer = $("kpi-drawer");
+    const s = state.stats;
+    if (!drawer) return;
+
+    drawer.replaceChildren();
+    if (!s) {
+      drawer.append(el("p", "empty-msg", "Loading statistics"));
+      drawer.classList.remove("hidden");
+      return;
+    }
+
+    const total = s.total_threats || 0;
+    const header = el("div", "drawer-header");
+    const actions = el("div", "drawer-actions");
+    const grid = el("div", "drawer-grid");
+
+    const closeBtn = el("button", "btn-secondary", "Close");
+    closeBtn.type = "button";
+    closeBtn.addEventListener("click", closeKpiDrawer);
+
+    if (kpiKey === "threats") {
+      header.append(el("h3", "drawer-title", "Collected threats breakdown"));
+      const browseBtn = el("button", "btn-secondary", "Browse all threats");
+      browseBtn.type = "button";
+      browseBtn.addEventListener("click", () => jumpToThreatsFilter(""));
+      actions.append(browseBtn, closeBtn);
+
+      const srcMap = s.by_source || {};
+      const telegramCount = srcMap.telegram || 0;
+      const darkwebCount = srcMap.darkweb || 0;
+      const sourceRows = [
+        makeBarRow("Telegram channels", `${telegramCount.toLocaleString()}`, total ? (telegramCount / total) * 100 : 0),
+        makeBarRow("Dark web (.onion sites)", `${darkwebCount.toLocaleString()}`, total ? (darkwebCount / total) * 100 : 0),
+      ];
+      Object.entries(srcMap).forEach(([k, v]) => {
+        if (k !== "telegram" && k !== "darkweb") {
+          sourceRows.push(makeBarRow(titleCaseWord(k), `${v.toLocaleString()}`, total ? (v / total) * 100 : 0));
+        }
+      });
+
+      const catEntries = Object.entries(s.by_category || {}).sort((a, b) => b[1] - a[1]);
+      const catRows = catEntries.map(([cat, cnt]) =>
+        makeBarRow(formatCategory(cat), `${cnt.toLocaleString()}`, total ? (cnt / total) * 100 : 0)
+      );
+
+      const clfMap = s.by_classifier || {};
+      const aiCount = clfMap.tfidf_logreg || 0;
+      const kwCount = clfMap.keyword_rules || 0;
+      const clfRows = [
+        makeBarRow("TF-IDF + LogReg AI", `${aiCount.toLocaleString()}`, total ? (aiCount / total) * 100 : 0),
+        makeBarRow("Keyword fallback", `${kwCount.toLocaleString()}`, total ? (kwCount / total) * 100 : 0),
+        makeBarRow("Total sightings", `${(s.total_sightings ?? 0).toLocaleString()}`, 100),
+      ];
+
+      grid.append(
+        makeDrawerSection("By collection source", sourceRows),
+        makeDrawerSection("By threat category", catRows),
+        makeDrawerSection("AI classification", clfRows)
+      );
+    } else if (kpiKey === "risk") {
+      header.append(el("h3", "drawer-title", "Risk severity breakdown"));
+      const critBtn = el("button", "btn-secondary", "View Critical");
+      critBtn.type = "button";
+      critBtn.addEventListener("click", () => jumpToThreatsFilter("CRITICAL"));
+      const highBtn = el("button", "btn-secondary", "View High");
+      highBtn.type = "button";
+      highBtn.addEventListener("click", () => jumpToThreatsFilter("HIGH"));
+      actions.append(critBtn, highBtn, closeBtn);
+
+      const risk = s.by_risk_level || {};
+      const levels = ["CRITICAL", "HIGH", "MEDIUM", "LOW"];
+      const riskRows = levels.map((lvl) => {
+        const cnt = risk[lvl] || 0;
+        const pct = total ? Math.round((cnt / total) * 100) : 0;
+        return makeBarRow(titleCaseWord(lvl), `${cnt.toLocaleString()} (${pct}%)`, pct, `fill-${lvl}`);
+      });
+
+      const elevated = (risk.CRITICAL || 0) + (risk.HIGH || 0);
+      const elevatedPct = total ? Math.round((elevated / total) * 100) : 0;
+      const summaryRows = [
+        makeBarRow("Critical + High share", `${elevated.toLocaleString()} of ${total.toLocaleString()} (${elevatedPct}%)`, elevatedPct, "fill-HIGH"),
+        makeBarRow("Medium + Low share", `${Math.max(0, total - elevated).toLocaleString()} (${Math.max(0, 100 - elevatedPct)}%)`, 100 - elevatedPct, "fill-LOW"),
+      ];
+
+      grid.append(
+        makeDrawerSection("Severity distribution", riskRows),
+        makeDrawerSection("Elevated risk ratio", summaryRows)
+      );
+    } else if (kpiKey === "activity") {
+      header.append(el("h3", "drawer-title", "Collection activity (last 7 days)"));
+      actions.append(closeBtn);
+
+      const perDay = Array.isArray(s.per_day) ? s.per_day : [];
+      const maxDay = Math.max(1, ...perDay.map((d) => d.count || 0));
+      const dayRows = perDay.map((d) =>
+        makeBarRow(d.date, `${(d.count || 0).toLocaleString()}`, ((d.count || 0) / maxDay) * 100)
+      );
+
+      const rawTotal = s.total_raw_messages || 0;
+      const pipeRows = [
+        makeBarRow("Last 24 hours", `${(s.last_24h ?? 0).toLocaleString()}`, total ? ((s.last_24h || 0) / total) * 100 : 0),
+        makeBarRow("Unique threats stored", `${total.toLocaleString()}`, rawTotal ? (total / rawTotal) * 100 : 100),
+        makeBarRow("Raw messages collected", `${rawTotal.toLocaleString()}`, 100),
+      ];
+
+      const chEntries = Object.entries(s.by_channel || {})
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5);
+      const maxCh = Math.max(1, ...chEntries.map(([, c]) => c));
+      const chRows = chEntries.map(([ch, cnt]) => {
+        const shortName = ch.length > 26 ? `${ch.slice(0, 14)}…${ch.slice(-8)}` : ch;
+        return makeBarRow(shortName, `${cnt.toLocaleString()}`, (cnt / maxCh) * 100, "", ch);
+      });
+
+      grid.append(
+        makeDrawerSection("Daily intake", dayRows),
+        makeDrawerSection("Pipeline volume", pipeRows),
+        makeDrawerSection("Top monitored sources", chRows)
+      );
+    }
+
+    header.append(actions);
+    drawer.append(header, grid);
+    drawer.classList.remove("hidden");
+  }
+
+  function toggleKpiDrawer(kpiKey) {
+    if (state.openKpi === kpiKey) {
+      closeKpiDrawer();
+      return;
+    }
+    state.openKpi = kpiKey;
+    document.querySelectorAll(".kpi-interactive").forEach((card) => {
+      card.setAttribute("aria-expanded", card.dataset.kpi === kpiKey ? "true" : "false");
+    });
+    renderKpiDrawer(kpiKey);
+  }
+
   async function loadStats() {
     const s = await apiFetch("/stats?days=7");
+    state.stats = s;
     const risk = s.by_risk_level || {};
     const crit = risk.CRITICAL || 0;
     const high = risk.HIGH || 0;
+    const srcMap = s.by_source || {};
 
     $("kpi-threats").textContent = (s.total_threats ?? 0).toLocaleString();
-    $("kpi-threats-sub").textContent = `${(s.total_sightings ?? 0).toLocaleString()} total sightings`;
+    $("kpi-threats-sub").textContent = `${(srcMap.telegram ?? 0).toLocaleString()} Telegram · ${(srcMap.darkweb ?? 0).toLocaleString()} dark web`;
 
     $("kpi-high-risk").textContent = (crit + high).toLocaleString();
     $("kpi-high-risk-sub").textContent = `${crit} critical · ${high} high`;
 
     $("kpi-24h").textContent = (s.last_24h ?? 0).toLocaleString();
     $("kpi-24h-sub").textContent = `${(s.total_raw_messages ?? 0).toLocaleString()} raw messages stored`;
+
+    if (state.openKpi) renderKpiDrawer(state.openKpi);
   }
 
   // ---- Shared ResultCard & Status Rendering ------------------------------
@@ -761,7 +967,13 @@
   }
 
   async function loadAllData() {
-    await Promise.all([loadSources(), loadStats()]);
+    const results = await Promise.allSettled([loadSources(), loadStats()]);
+    if (results[0].status === "rejected") {
+      $("sources-summary").textContent = results[0].reason?.message || "Failed to load providers";
+    }
+    if (results[1].status === "rejected") {
+      $("kpi-threats-sub").textContent = results[1].reason?.message || "Failed to load stats";
+    }
   }
 
   function wireEvents() {
@@ -790,6 +1002,39 @@
 
     $("clear-results-btn").addEventListener("click", () => {
       $("search-results-wrap").classList.add("hidden");
+    });
+
+    // Collapsible "Search with providers" panel
+    $("toggle-providers-btn").addEventListener("click", () => {
+      const panel = $("provider-panel");
+      const btn = $("toggle-providers-btn");
+      const isOpen = !panel.classList.toggle("hidden");
+      btn.setAttribute("aria-expanded", isOpen ? "true" : "false");
+    });
+
+    $("providers-local-btn").addEventListener("click", () => {
+      state.selectedSources = new Set(["local"]);
+      renderSourceToggles($("source-toggles"), null, state.selectedSources, updateProviderBadge);
+      updateProviderBadge();
+    });
+
+    $("providers-all-btn").addEventListener("click", () => {
+      const configured = state.sources.filter((s) => s.configured).map((s) => s.name);
+      state.selectedSources = new Set(configured.length ? configured : ["local"]);
+      renderSourceToggles($("source-toggles"), null, state.selectedSources, updateProviderBadge);
+      updateProviderBadge();
+    });
+
+    // Clickable KPI cards -> inline breakdown drawer
+    document.querySelectorAll(".kpi-interactive").forEach((card) => {
+      const handler = () => toggleKpiDrawer(card.dataset.kpi);
+      card.addEventListener("click", handler);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handler();
+        }
+      });
     });
 
     // Ransomware sub-tabs & forms
@@ -903,19 +1148,12 @@
       if (e.target === $("key-modal")) closeKeyModal();
     });
 
-    // Keyboard ergonomics: "/" focuses search on Overview, "Escape" closes modals
+    // Escape closes modals and open KPI drawer
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         closeDetailModal();
         closeKeyModal();
-        return;
-      }
-      if (e.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) {
-        const overview = $("view-overview");
-        if (overview && overview.classList.contains("active")) {
-          e.preventDefault();
-          $("search-input").focus();
-        }
+        closeKpiDrawer();
       }
     });
   }
@@ -923,16 +1161,11 @@
   async function init() {
     wireEvents();
     setRansomwareMode("victims");
-    await loadHealth();
     if (!getApiKey()) {
       openKeyModal();
       return;
     }
-    try {
-      await loadAllData();
-    } catch {
-      // handled cleanly by apiFetch
-    }
+    await loadAllData();
   }
 
   init();

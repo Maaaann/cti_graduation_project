@@ -102,6 +102,13 @@ def create_app(store=None, api_key=None, registry=None):
 
     # ---- routes ---------------------------------------------------------------------------
     if WEB_DIR.exists():
+        @app.middleware("http")
+        async def no_cache_ui(request, call_next):
+            response = await call_next(request)
+            if request.url.path == "/" or request.url.path.startswith("/static/"):
+                response.headers["Cache-Control"] = "no-store"
+            return response
+
         app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
         @app.get("/", include_in_schema=False)

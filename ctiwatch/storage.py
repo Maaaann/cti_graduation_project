@@ -405,6 +405,8 @@ class MongoStorage:
             "last_24h": self.processed.count_documents({"collected_at_dt": {"$gte": now - timedelta(days=1)}}),
             "by_risk_level": by_risk,
             "by_category": count_by("category"),
+            "by_source": count_by("source"),
+            "by_classifier": count_by("classifier_method"),
             "by_channel": count_by("channel"),
             "per_day": [{"date": d, "count": c} for d, c in per_day.items()],
         }

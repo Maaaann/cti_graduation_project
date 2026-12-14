@@ -152,6 +152,8 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(st["total_sightings"], 6)
         self.assertEqual(st["by_risk_level"], {"LOW": 1, "MEDIUM": 2, "HIGH": 2, "CRITICAL": 1})
         self.assertEqual(st["by_category"]["exploit_cve"], 2)
+        self.assertEqual(st["by_source"], {"telegram": 6})
+        self.assertIn("by_classifier", st)
         self.assertEqual(st["by_channel"], {"leaks": 3, "news": 3})
         self.assertEqual(st["last_24h"], 2)
         self.assertEqual(len(st["per_day"]), 7)
