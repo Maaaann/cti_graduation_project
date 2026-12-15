@@ -124,6 +124,8 @@ def create_app(store=None, api_key=None, registry=None):
         category: Optional[str] = Query(None, max_length=40, description="e.g. credential_leak"),
         risk_level: Optional[str] = Query(None, max_length=10, description="LOW, MEDIUM, HIGH or CRITICAL"),
         channel: Optional[str] = Query(None, max_length=80, description="seen in this channel"),
+        source: Optional[Literal["telegram", "darkweb"]] = Query(None, description="telegram or darkweb"),
+        q: Optional[str] = Query(None, max_length=120, description="search company or keyword mentions"),
         days: Optional[int] = Query(None, ge=1, le=3650, description="only the last N days"),
         sort: Literal["newest", "risk", "sightings"] = "newest",
         page: int = Query(1, ge=1),
@@ -131,7 +133,7 @@ def create_app(store=None, api_key=None, registry=None):
         store=Depends(get_store),
     ):
         return store.list_threats(category=category, risk_level=risk_level, channel=channel,
-                                  days=days, sort=sort, page=page, page_size=page_size)
+                                  source=source, q=q, days=days, sort=sort, page=page, page_size=page_size)
 
     @app.get("/threats/{threat_id}", dependencies=protected)
     def get_threat(threat_id: str = Path(..., max_length=64), store=Depends(get_store)):
@@ -179,6 +181,28 @@ def create_app(store=None, api_key=None, registry=None):
         if src is None or not src.is_configured():
             raise HTTPException(503, "Ransomware.live API key is not configured")
         return src
+
+    @app.get("/ransomware/recent", dependencies=protected)
+    async def ransomware_recent_victims(
+        order: Literal["discovered", "attacked"] = Query("discovered"),
+        limit: int = Query(25, ge=1, le=100),
+        rw=Depends(get_rw_source),
+    ):
+        try:
+            docs = await rw.get_recent_victims(order=order)
+            sliced = docs[:limit]
+            return {"order": order, "cached": False, "count": len(sliced), "items": sliced}
+        except SourceError as exc:
+            cached = rw.get_cached_recent_victims(limit=limit)
+            if cached:
+                return {
+                    "order": order,
+                    "cached": True,
+                    "notice": f"Live Ransomware.live API unavailable ({exc}); showing cached victims from MongoDB.",
+                    "count": len(cached),
+                    "items": cached,
+                }
+            raise
 
     @app.get("/ransomware/negotiations", dependencies=protected)
     async def ransomware_negotiations(

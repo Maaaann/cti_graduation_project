@@ -263,6 +263,20 @@ class RansomwareLiveTests(unittest.IsolatedAsyncioTestCase):
             await slow.get_recent_victims()
         self.assertIn("timed out", str(ctx.exception))
 
+    async def test_transient_connect_timeout_retries_once_and_succeeds(self):
+        calls = {"n": 0}
+
+        def flaky_handler(req: httpx.Request):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise httpx.ConnectTimeout("first TCP SYN dropped")
+            return httpx.Response(200, json=SAMPLE_NOTE)
+
+        src = self.make_source(flaky_handler)
+        doc = await src.get_ransomnote("lockbit", "HOW TO #RECOVER! FILES.txt")
+        self.assertEqual(calls["n"], 2)
+        self.assertEqual(doc["record_type"], "ransom_note")
+
     async def test_empty_path_segments_and_bad_storage_keys_are_rejected(self):
         src = self.make_source(lambda req: httpx.Response(200, json={}))
         with self.assertRaises(ValueError):
@@ -361,6 +375,52 @@ class RansomwareLiveTests(unittest.IsolatedAsyncioTestCase):
         iocs = client.get("/ransomware/iocs/lockbit", headers=h).json()
         self.assertEqual(iocs["group"], "lockbit")
         self.assertEqual(iocs["data"]["raw_payload"], SAMPLE_IOCS)
+
+    def test_ransomware_recent_order_and_cache_fallback(self):
+        fail_now = {"on": False}
+
+        def handler(req: httpx.Request):
+            if fail_now["on"]:
+                raise httpx.ConnectTimeout("simulated outage")
+            if req.url.path == "/victims/recent":
+                order = req.url.params.get("order")
+                self.assertIn(order, ("discovered", "attacked"))
+                return httpx.Response(200, json=[{
+                    **SAMPLE_VICTIM,
+                    "screenshot": "https://images.ransomware.live/victims/test.png",
+                    "permalink": "https://www.ransomware.live/id/12345",
+                    "infostealer": {"employees": 5, "users": 12},
+                }])
+            return httpx.Response(404)
+
+        from ctiwatch.search.local import LocalSource
+        reg = Registry()
+        reg.register(LocalSource(self.storage))
+        reg.register(self.make_source(handler))
+        client = TestClient(create_app(store=self.storage, api_key="api-key", registry=reg))
+        h = {"X-API-Key": "api-key"}
+
+        # Live fetch with order=attacked
+        live = client.get("/ransomware/recent?order=attacked&limit=10", headers=h)
+        self.assertEqual(live.status_code, 200)
+        body = live.json()
+        self.assertEqual(body["order"], "attacked")
+        self.assertFalse(body["cached"])
+        self.assertEqual(body["count"], 1)
+        self.assertEqual(body["items"][0]["raw_payload"]["permalink"], "https://www.ransomware.live/id/12345")
+
+        # Invalid order is rejected with 422
+        bad = client.get("/ransomware/recent?order=invalid", headers=h)
+        self.assertEqual(bad.status_code, 422)
+
+        # Simulated live API timeout -> falls back cleanly to cached MongoDB victims
+        fail_now["on"] = True
+        fallback = client.get("/ransomware/recent?order=discovered", headers=h)
+        self.assertEqual(fallback.status_code, 200)
+        fb_body = fallback.json()
+        self.assertTrue(fb_body["cached"])
+        self.assertEqual(fb_body["count"], 1)
+        self.assertIn("cached", fb_body["notice"].lower())
 
 
 if __name__ == "__main__":

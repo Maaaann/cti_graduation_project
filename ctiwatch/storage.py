@@ -292,8 +292,8 @@ class MongoStorage:
             "pages": math.ceil(total / page_size),
         }
 
-    def list_threats(self, category=None, risk_level=None, channel=None, days=None,
-                     sort="newest", page=1, page_size=DEFAULT_PAGE_SIZE):
+    def list_threats(self, category=None, risk_level=None, channel=None, source=None, q=None,
+                     days=None, sort="newest", page=1, page_size=DEFAULT_PAGE_SIZE):
         query = {}
         category = self._clean_str("category", category)
         if category:
@@ -304,6 +304,22 @@ class MongoStorage:
         channel = self._clean_str("channel", channel)
         if channel:
             query["channels"] = channel                 # seen in this channel at least once
+        source = self._clean_str("source", source)
+        if source:
+            query["source"] = source.lower()            # e.g. "telegram" or "darkweb"
+        q = self._clean_str("q", q)
+        snippet_term = None
+        if q:
+            words = q.split()[:self.MAX_TEXT_WORDS]
+            if words:
+                snippet_term = words[0]
+                query["$and"] = [
+                    {"$or": [
+                        {"message_clean": {"$regex": re.escape(w), "$options": "i"}},
+                        {"channel": {"$regex": re.escape(w), "$options": "i"}},
+                    ]}
+                    for w in words
+                ]
         if days is not None:
             days = int(days)
             if days < 1:
@@ -312,7 +328,7 @@ class MongoStorage:
             query["collected_at_dt"] = {"$gte": since}
         if sort not in SORTS:
             raise ValueError(f"sort must be one of: {', '.join(SORTS)}")
-        return self._paged(query, SORTS[sort], page, page_size)
+        return self._paged(query, SORTS[sort], page, page_size, snippet_term=snippet_term)
 
     def get_threat(self, threat_id):
         threat_id = self._clean_str("threat_id", threat_id)

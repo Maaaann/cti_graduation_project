@@ -1261,6 +1261,10 @@ h3 {
 }
 
 /* ---- Filters & Pagination ----------------------------------------------- */
+.threats-search-bar {
+  margin-bottom: 14px;
+}
+
 .filters-row {
   display: flex;
   gap: 8px;
@@ -1384,6 +1388,61 @@ h3 {
   font-size: 12px;
   line-height: 18px;
   color: var(--text-primary);
+}
+
+.notice-banner {
+  background-color: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--text-primary);
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.victim-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.victim-stat {
+  background-color: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-control);
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.victim-stat-label {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.victim-stat-value {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.victim-screenshot {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  object-fit: contain;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--hairline);
+  background-color: var(--surface);
+}
+
+.press-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* ---- Footer ------------------------------------------------------------- */

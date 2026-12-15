@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=3">
+  <link rel="stylesheet" href="/static/style.css?v=6">
 </head>
 <body>
   <div class="app-shell">
@@ -160,6 +160,7 @@
           </div>
           <div class="sub-tabs" role="tablist" aria-label="Ransomware lookup modes">
             <button class="sub-tab active" data-rw-mode="victims" type="button">Victim claims</button>
+            <button class="sub-tab" data-rw-mode="recent" type="button">Recent victims</button>
             <button class="sub-tab" data-rw-mode="negotiations" type="button">Negotiations</button>
             <button class="sub-tab" data-rw-mode="notes" type="button">Ransom notes</button>
             <button class="sub-tab" data-rw-mode="iocs" type="button">Group IOCs</button>
@@ -179,6 +180,18 @@
             <input id="rw-victims-input" class="search-input" type="text" placeholder="Enter victim name, domain, or group (e.g. lockbit)" required>
           </div>
           <button id="rw-victims-submit" class="btn-primary" type="submit">Search claims</button>
+        </form>
+
+        <!-- Form: Recent enriched victims -->
+        <form id="rw-recent-form" class="search-bar hidden" autocomplete="off">
+          <select id="rw-recent-order" class="search-select" aria-label="Sort recent victims by">
+            <option value="discovered">Sort by discovered date</option>
+            <option value="attacked">Sort by attack date</option>
+          </select>
+          <div class="search-input-wrap">
+            <span class="meta-text">Shows the latest enriched active victims (screenshot, infostealer stats, press, permalink)</span>
+          </div>
+          <button id="rw-recent-submit" class="btn-primary" type="submit">Load recent</button>
         </form>
 
         <!-- Form: Negotiations -->
@@ -356,15 +369,34 @@
     </main>
 
     <!-- ===================================================================
-         6. COLLECTED THREATS WORKSPACE (Telegram MongoDB browser)
+         6. COLLECTED THREATS WORKSPACE (Telegram & Dark Web MongoDB browser)
          =================================================================== -->
     <main id="view-threats" class="view">
       <section class="panel">
-        <div class="feed-header">
+        <div class="panel-header">
           <div>
-            <h1>Collected Telegram threats</h1>
-            <p class="subtitle-sm">Classified and risk-scored records stored in MongoDB</p>
+            <h1>Collected threats</h1>
+            <p class="subtitle-sm">AI-classified and risk-scored records from Telegram channels and dark web .onion sites</p>
           </div>
+          <div class="sub-tabs" role="tablist" aria-label="Filter threats by collection source">
+            <button class="sub-tab active" data-threat-source="" type="button">All</button>
+            <button class="sub-tab" data-threat-source="telegram" type="button">Telegram</button>
+            <button class="sub-tab" data-threat-source="darkweb" type="button">Dark web (.onion)</button>
+          </div>
+        </div>
+
+        <form id="threats-search-form" class="search-bar threats-search-bar" autocomplete="off">
+          <div class="search-input-wrap">
+            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="8"></circle>
+              <path d="m21 21-4.3-4.3"></path>
+            </svg>
+            <input id="filter-search" class="search-input" type="search" placeholder="Search company name, domain, or keyword mentions..." maxlength="120" aria-label="Search collected threats">
+          </div>
+          <button class="btn-primary" type="submit">Search</button>
+        </form>
+
+        <div class="feed-header">
           <div class="filters-row">
             <select id="filter-category" class="filter-select" aria-label="Filter by category">
               <option value="">All categories</option>
@@ -454,6 +486,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

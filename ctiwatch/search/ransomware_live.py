@@ -31,8 +31,9 @@ from ctiwatch.search.sources import Source, SourceError, sanitize_for_html
 log = logging.getLogger(__name__)
 
 SOURCE_NAME = "ransomware_live"
-DEFAULT_HTTP_TIMEOUT = 15.0
+DEFAULT_HTTP_TIMEOUT = 30.0
 MAX_SEARCH_RESULTS = 20
+VALID_RECENT_ORDERS = ("discovered", "attacked")
 
 
 def _encode_segment(name: str, value: str) -> str:
@@ -129,21 +130,45 @@ class RansomwareLiveSource(Source):
             raise SourceError("Ransomware.live API key is not configured")
 
         # Auth header is strictly case-sensitive per Ransomware.live API PRO docs.
+        # Short connect timeout (6s) + 1 retry recovers cleanly from intermittent TCP SYN drops.
         headers = {"X-API-KEY": key, "Accept": "application/json"}
+        timeout_cfg = httpx.Timeout(
+            connect=min(6.0, float(self.timeout)),
+            read=float(self.timeout),
+            write=10.0,
+            pool=10.0,
+        )
         client_kwargs: Dict[str, Any] = {
             "base_url": self.base_url,
             "headers": headers,
-            "timeout": self.timeout,
+            "timeout": timeout_cfg,
+            "follow_redirects": True,
         }
         if self._transport is not None:
             client_kwargs["transport"] = self._transport
 
-        try:
-            async with httpx.AsyncClient(**client_kwargs) as client:
-                response = await client.get(path, params=params)
-        except httpx.TimeoutException:
-            raise SourceError("Ransomware.live request timed out")
-        except httpx.HTTPError:
+        response = None
+        last_exc: Optional[Exception] = None
+        for attempt in range(2):
+            try:
+                async with httpx.AsyncClient(**client_kwargs) as client:
+                    response = await client.get(path, params=params)
+                break
+            except (httpx.TimeoutException, httpx.ConnectError) as exc:
+                last_exc = exc
+                if attempt == 0:
+                    if self._transport is None:
+                        await asyncio.sleep(0.3)
+                    continue
+                if isinstance(exc, httpx.TimeoutException):
+                    raise SourceError("Ransomware.live request timed out")
+                raise SourceError("could not reach Ransomware.live")
+            except httpx.HTTPError:
+                raise SourceError("could not reach Ransomware.live")
+
+        if response is None:
+            if isinstance(last_exc, httpx.TimeoutException):
+                raise SourceError("Ransomware.live request timed out")
             raise SourceError("could not reach Ransomware.live")
 
         if response.status_code == 429:
@@ -300,11 +325,20 @@ class RansomwareLiveSource(Source):
     # ------------------------------------------------------------------
     # 2. Victims (Live Feed & Search)
     # ------------------------------------------------------------------
-    async def get_recent_victims(self) -> List[Dict[str, Any]]:
-        """GET /victims/recent -> fetch & upsert latest victim claims."""
-        payload = await self._get_json("/victims/recent")
+    async def get_recent_victims(self, order: str = "discovered") -> List[Dict[str, Any]]:
+        """GET /victims/recent?order=discovered|attacked -> fetch & upsert latest enriched victims."""
+        clean_order = str(order or "discovered").strip().lower()
+        if clean_order not in VALID_RECENT_ORDERS:
+            raise ValueError(f"order must be one of: {', '.join(VALID_RECENT_ORDERS)}")
+        payload = await self._get_json("/victims/recent", params={"order": clean_order})
         items = _extract_items(payload, ("victims", "data", "results"))
         return [self._cache_upsert(self._build_victim_doc(item)) for item in items]
+
+    def get_cached_recent_victims(self, limit: int = 25) -> List[Dict[str, Any]]:
+        """Return latest cached victim claims from MongoDB as an offline/timeout fallback."""
+        if self.storage is None:
+            return []
+        return self.storage.find_provider_records(SOURCE_NAME, "victim_claim", limit=limit)
 
     async def search_victims(
         self,
@@ -477,11 +511,13 @@ class RansomwareLiveSource(Source):
         if raw.get("post_url"):
             data_types.append("onion_url")
 
-        explore_url = (
-            f"https://www.ransomware.live/group/{quote(actor.lower(), safe='')}"
-            if actor and actor != "unknown group"
-            else "https://www.ransomware.live"
-        )
+        permalink = str(raw.get("permalink") or "").strip()
+        if permalink.startswith("https://") and ".onion" not in permalink.lower():
+            explore_url = permalink
+        elif actor and actor != "unknown group":
+            explore_url = f"https://www.ransomware.live/group/{quote(actor.lower(), safe='')}"
+        else:
+            explore_url = "https://www.ransomware.live"
 
         return ResultCard(
             source=SOURCE_NAME,

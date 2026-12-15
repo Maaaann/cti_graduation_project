@@ -61,6 +61,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual([i["id"] for i in self.client.get("/threats?risk_level=high", headers=H).json()["items"]], ["a"])
         self.assertEqual(self.client.get("/threats?category=exploit_cve", headers=H).json()["total"], 1)
         self.assertEqual(self.client.get("/threats?days=3", headers=H).json()["total"], 2)
+        self.assertEqual(self.client.get("/threats?source=telegram", headers=H).json()["total"], 3)
+        self.assertEqual(self.client.get("/threats?source=darkweb", headers=H).json()["total"], 0)
+        self.assertEqual(self.client.get("/threats?q=clean", headers=H).json()["total"], 3)
+        self.assertEqual(self.client.get("/threats?q=nonexistent", headers=H).json()["total"], 0)
         self.assertEqual([i["id"] for i in self.client.get("/threats?sort=risk", headers=H).json()["items"]][0], "a")
 
     def test_pagination(self):
@@ -68,7 +72,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((r["total"], r["pages"], len(r["items"])), (3, 2, 1))
 
     def test_bad_parameters_are_rejected_with_422(self):
-        for q in ("sort=random", "page=0", "page_size=101", "days=0", "days=abc", "page=x"):
+        for q in ("sort=random", "source=invalid", "page=0", "page_size=101", "days=0", "days=abc", "page=x"):
             self.assertEqual(self.client.get("/threats?" + q, headers=H).status_code, 422, q)
 
     def test_list_items_hide_internal_fields(self):

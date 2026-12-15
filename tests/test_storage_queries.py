@@ -60,6 +60,14 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(self.ids(self.s.list_threats(channel="news")), ["c", "d", "e"])
         self.assertEqual(self.ids(self.s.list_threats(category="exploit_cve", risk_level="HIGH")), ["f"])
 
+    def test_source_filter_separates_telegram_and_darkweb(self):
+        self.s.save_processed({**threat("dw1", category="ransomware", risk="HIGH", score=70, days_ago=0.1,
+                                          text="Acme Shipping Corp leaked data"), "source": "darkweb"})
+        self.assertEqual(self.ids(self.s.list_threats(source="darkweb")), ["dw1"])
+        self.assertEqual(self.s.list_threats(source="telegram")["total"], 6)
+        self.assertEqual(self.ids(self.s.list_threats(q="acme shipping")), ["dw1"])
+        self.assertEqual(self.s.list_threats(source="telegram", q="acme")["total"], 0)
+
     def test_days_filter(self):
         self.assertEqual(self.ids(self.s.list_threats(days=3)), ["a", "f", "b"])
         self.assertEqual(self.s.list_threats(days=365)["total"], 6)

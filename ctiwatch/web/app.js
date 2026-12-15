@@ -24,6 +24,7 @@
       iocs: new Set(["local", "threatfox"]),
     },
     rwMode: "victims",
+    threatsSource: "",
     threatsPage: 1,
     threatsPages: 1,
   };
@@ -35,6 +36,13 @@
         { label: "lockbit", type: "text", q: "lockbit" },
         { label: "akira", type: "text", q: "akira" },
         { label: "hospital", type: "text", q: "hospital" },
+      ],
+    },
+    recent: {
+      hint: "Browse the latest active victims enriched with leak-site screenshots, HudsonRock infostealer stats, press coverage, and permalinks",
+      examples: [
+        { label: "Newest discovered", order: "discovered" },
+        { label: "Newest attacked", order: "attacked" },
       ],
     },
     negotiations: {
@@ -206,11 +214,22 @@
 
     try {
       const t = await apiFetch(`/threats/${encodeURIComponent(threatId)}`);
+      const srcLabel = t.source === "darkweb" ? "Dark web (.onion)" : titleCaseWord(t.source || "telegram");
+      const clfLabel = t.classifier_method === "tfidf_logreg" ? "TF-IDF AI" : (t.classifier_method || "rules");
       $("detail-title").textContent = `${formatCategory(t.category)} · ${t.channel || "unknown"}`;
-      $("detail-meta").textContent = `${titleCaseWord(t.risk_level || "low")} (${t.risk_score ?? 0}/100) · ${t.sightings ?? 1} sightings · ${formatDate(t.collected_at)}`;
+      $("detail-meta").textContent = `${srcLabel} · ${titleCaseWord(t.risk_level || "low")} (${t.risk_score ?? 0}/100) · ${clfLabel} · ${t.sightings ?? 1} sightings · ${formatDate(t.collected_at)}`;
 
       const body = $("detail-body");
       body.replaceChildren();
+
+      if (Array.isArray(t.signals) && t.signals.length) {
+        const sigBlock = el("div", "detail-block");
+        sigBlock.append(el("h4", "", "Detected threat signals"));
+        const tags = el("div", "card-tags");
+        t.signals.forEach((sig) => tags.append(el("span", "tag", sig.replace(/_/g, " "))));
+        sigBlock.append(tags);
+        body.append(sigBlock);
+      }
 
       const msgBlock = el("div", "detail-block");
       msgBlock.append(el("h4", "", "Cleaned message"), el("pre", "detail-pre", t.message_clean || "(empty)"));
@@ -341,7 +360,16 @@
     return sec;
   }
 
-  function jumpToThreatsFilter(riskLevel = "") {
+  function setThreatsSource(source) {
+    state.threatsSource = source || "";
+    document.querySelectorAll("#view-threats .sub-tab").forEach((b) => {
+      b.classList.toggle("active", (b.dataset.threatSource || "") === state.threatsSource);
+    });
+  }
+
+  function jumpToThreatsFilter(riskLevel = "", source = "") {
+    setThreatsSource(source);
+    $("filter-search").value = "";
     $("filter-category").value = "";
     $("filter-risk").value = riskLevel;
     $("filter-sort").value = "newest";
@@ -610,13 +638,241 @@
     }
   }
 
-  // ---- Ransomware Dedicated Workspace (4 modes) --------------------------
+  // ---- Ransomware Dedicated Workspace (5 modes) --------------------------
+  function safeScreenshotUrl(url) {
+    const val = String(url || "").trim();
+    return val.startsWith("https://images.ransomware.live/") ? val : "";
+  }
+
+  function openVictimDetail(doc) {
+    const raw = doc.raw_payload || {};
+    const title = raw.post_title || raw.victim || doc.target_name || "Unnamed victim";
+    const group = raw.group_name || raw.group || doc.threat_actor || "unknown";
+    const country = raw.country || doc.country_code || "—";
+    const sector = raw.activity || "—";
+    const discovered = formatDate(raw.discovered || doc.discovered_at);
+    const attacked = formatDate(raw.published || raw.attackdate);
+
+    $("detail-title").textContent = `${title} (${group})`;
+    $("detail-meta").textContent = `${country} · ${sector} · Discovered ${discovered}`;
+
+    const body = $("detail-body");
+    body.replaceChildren();
+
+    // 1. Key metadata grid + permanent permalink
+    const metaBlock = el("div", "detail-block");
+    metaBlock.append(el("h4", "", "Victim claim & timeline"));
+    const metaGrid = el("div", "victim-meta-grid");
+    const pairs = [
+      ["Ransomware group", group],
+      ["Website", raw.website || "—"],
+      ["Country", country],
+      ["Sector", sector],
+      ["Discovered", discovered],
+      ["Attack / published", attacked],
+    ];
+    if (raw.ransom) pairs.push(["Ransom demand", String(raw.ransom)]);
+    if (raw.data_size) pairs.push(["Data size", String(raw.data_size)]);
+    pairs.forEach(([k, v]) => {
+      const box = el("div", "victim-stat");
+      box.append(el("span", "victim-stat-label", k), el("span", "victim-stat-value", v));
+      metaGrid.append(box);
+    });
+    metaBlock.append(metaGrid);
+
+    const permalink = safeHref(raw.permalink);
+    if (permalink) {
+      const linkWrap = el("div", "card-actions");
+      linkWrap.style.marginTop = "10px";
+      const a = el("a", "card-link", "Open permanent permalink on Ransomware.live");
+      a.href = permalink;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      a.append(externalLinkIcon());
+      linkWrap.append(a);
+      metaBlock.append(linkWrap);
+    }
+    body.append(metaBlock);
+
+    // 2. Description
+    if (raw.description && String(raw.description).trim()) {
+      const descBlock = el("div", "detail-block");
+      descBlock.append(el("h4", "", "What the group says"), el("p", "card-snippet", raw.description));
+      body.append(descBlock);
+    }
+
+    // 3. Leak site screenshot (strictly allowlisted to images.ransomware.live)
+    const shot = safeScreenshotUrl(raw.screenshot);
+    if (shot) {
+      const shotBlock = el("div", "detail-block");
+      shotBlock.append(el("h4", "", "Leak site screenshot"));
+      const a = document.createElement("a");
+      a.href = shot;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      const img = document.createElement("img");
+      img.className = "victim-screenshot";
+      img.src = shot;
+      img.alt = `Leak site screenshot for ${title}`;
+      img.loading = "lazy";
+      a.append(img);
+      shotBlock.append(a);
+      body.append(shotBlock);
+    }
+
+    // 4. Infostealer exposure (aggregate counts only — never credentials)
+    if (raw.infostealer && typeof raw.infostealer === "object") {
+      const info = raw.infostealer;
+      const stealerBlock = el("div", "detail-block");
+      stealerBlock.append(el("h4", "", "Infostealer exposure (HudsonRock counts)"));
+
+      const countsGrid = el("div", "victim-meta-grid");
+      [
+        ["Employees", (info.employees ?? 0).toLocaleString()],
+        ["Users", (info.users ?? 0).toLocaleString()],
+        ["Third-party", (info.thirdparties ?? 0).toLocaleString()],
+        ["Last employee hit", formatDate(info.last_employee_compromised)],
+        ["Last user hit", formatDate(info.last_user_compromised)],
+      ].forEach(([k, v]) => {
+        const box = el("div", "victim-stat");
+        box.append(el("span", "victim-stat-label", k), el("span", "victim-stat-value", v));
+        countsGrid.append(box);
+      });
+      stealerBlock.append(countsGrid);
+
+      const families = info.infostealer_stats && typeof info.infostealer_stats === "object"
+        ? Object.entries(info.infostealer_stats).sort((a, b) => Number(b[1]) - Number(a[1])).slice(0, 8)
+        : [];
+      if (families.length) {
+        const maxFam = Math.max(1, ...families.map(([, c]) => Number(c) || 0));
+        const list = el("div", "drawer-list");
+        list.style.marginTop = "12px";
+        families.forEach(([fam, cnt]) => {
+          list.append(makeBarRow(fam, `${Number(cnt).toLocaleString()}`, (Number(cnt) / maxFam) * 100));
+        });
+        stealerBlock.append(list);
+      }
+      body.append(stealerBlock);
+    }
+
+    // 5. Press coverage (clearnet URLs only)
+    const pressItems = Array.isArray(raw.press) ? raw.press : (raw.press && typeof raw.press === "object" ? [raw.press] : []);
+    const validPress = pressItems
+      .map((p) => (typeof p === "string" ? { title: p, url: p } : { title: p.title || p.summary || p.url, url: p.url || p.link }))
+      .filter((p) => safeHref(p.url));
+    if (validPress.length) {
+      const pressBlock = el("div", "detail-block");
+      pressBlock.append(el("h4", "", "Press coverage"));
+      const list = el("div", "press-list");
+      validPress.forEach((p) => {
+        const a = el("a", "card-link", p.title || p.url);
+        a.href = safeHref(p.url);
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.append(externalLinkIcon());
+        list.append(a);
+      });
+      pressBlock.append(list);
+      body.append(pressBlock);
+    }
+
+    $("detail-modal").classList.remove("hidden");
+  }
+
+  async function runRansomwareRecent() {
+    const order = $("rw-recent-order").value || "discovered";
+    const errEl = $("rw-error");
+    const out = $("rw-results");
+    const btn = $("rw-recent-submit");
+
+    errEl.classList.add("hidden");
+    out.replaceChildren(el("p", "empty-msg", "Loading recent enriched victims"));
+    btn.disabled = true;
+
+    try {
+      const res = await apiFetch(`/ransomware/recent?order=${encodeURIComponent(order)}&limit=30`);
+      out.replaceChildren();
+
+      if (res.cached && res.notice) {
+        out.append(el("div", "notice-banner", res.notice));
+      }
+
+      const items = Array.isArray(res.items) ? res.items : [];
+      out.append(el("p", "meta-mono", `${items.length} recent victim(s) · sorted by ${res.order || order} — click Inspect for screenshot & infostealer details`));
+
+      if (!items.length) {
+        out.append(el("p", "empty-msg", "No recent victims available"));
+        return;
+      }
+
+      const grid = el("div", "results-grid workspace-results");
+      items.forEach((doc) => {
+        const raw = doc.raw_payload || {};
+        const name = raw.post_title || raw.victim || doc.target_name || "Unnamed victim";
+        const group = raw.group_name || raw.group || doc.threat_actor || "unknown";
+        const box = el("article", "result-card");
+
+        const top = el("div", "card-top");
+        top.append(
+          el("span", "card-source", group),
+          el("span", "sev-badge sev-HIGH", raw.country || doc.country_code || "Global")
+        );
+        box.append(top, el("div", "card-title", name));
+
+        const subBits = [raw.activity, raw.website].filter(Boolean).join(" · ");
+        if (raw.description || subBits) {
+          box.append(el("p", "card-snippet", (raw.description || subBits).slice(0, 180)));
+        }
+
+        const tags = el("div", "card-tags");
+        if (safeScreenshotUrl(raw.screenshot)) tags.append(el("span", "tag", "Screenshot"));
+        if (raw.infostealer && typeof raw.infostealer === "object") {
+          const hits = (raw.infostealer.employees || 0) + (raw.infostealer.users || 0);
+          tags.append(el("span", "tag", hits ? `Infostealer: ${hits.toLocaleString()}` : "Infostealer"));
+        }
+        if (raw.press) tags.append(el("span", "tag", "Press"));
+        if (raw.ransom) tags.append(el("span", "tag", `Ransom: ${raw.ransom}`));
+        if (tags.childNodes.length) box.append(tags);
+
+        const footer = el("div", "card-footer");
+        footer.append(el("span", "", `Discovered ${formatDate(raw.discovered || doc.discovered_at)}`));
+
+        const actions = el("div", "card-actions");
+        const permalink = safeHref(raw.permalink);
+        if (permalink) {
+          const a = el("a", "card-link", "Permalink");
+          a.href = permalink;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.append(externalLinkIcon());
+          actions.append(a);
+        }
+        const inspectBtn = el("button", "btn-secondary", "Inspect");
+        inspectBtn.type = "button";
+        inspectBtn.addEventListener("click", () => openVictimDetail(doc));
+        actions.append(inspectBtn);
+
+        footer.append(actions);
+        box.append(footer);
+        grid.append(box);
+      });
+      out.append(grid);
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+      out.replaceChildren();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function setRansomwareMode(mode) {
     state.rwMode = mode;
-    document.querySelectorAll(".sub-tab").forEach((b) => {
+    document.querySelectorAll("#view-ransomware .sub-tab").forEach((b) => {
       b.classList.toggle("active", b.dataset.rwMode === mode);
     });
     $("rw-victims-form").classList.toggle("hidden", mode !== "victims");
+    $("rw-recent-form").classList.toggle("hidden", mode !== "recent");
     $("rw-neg-form").classList.toggle("hidden", mode !== "negotiations");
     $("rw-notes-form").classList.toggle("hidden", mode !== "notes");
     $("rw-iocs-form").classList.toggle("hidden", mode !== "iocs");
@@ -638,6 +894,9 @@
           $("rw-victims-type").value = ex.type;
           $("rw-victims-input").value = ex.q;
           runRansomwareVictims();
+        } else if (mode === "recent") {
+          $("rw-recent-order").value = ex.order;
+          runRansomwareRecent();
         } else if (mode === "negotiations") {
           $("rw-neg-group").value = ex.group;
           $("rw-neg-chat").value = ex.chat;
@@ -654,6 +913,10 @@
       row2.append(chip);
     });
     box.append(row1, row2);
+
+    if (mode === "recent" && getApiKey()) {
+      runRansomwareRecent();
+    }
   }
 
   async function runRansomwareVictims() {
@@ -913,11 +1176,19 @@
   }
 
   // ---- Collected Threats Tab ---------------------------------------------
+  function formatChannelName(name) {
+    const val = String(name || "unknown");
+    return val.length > 34 ? `${val.slice(0, 18)}…${val.slice(-10)}` : val;
+  }
+
   async function loadThreats(page = 1) {
     const params = new URLSearchParams({ page: String(page), page_size: "12" });
+    const q = $("filter-search").value.trim();
     const cat = $("filter-category").value;
     const risk = $("filter-risk").value;
     const sort = $("filter-sort").value;
+    if (state.threatsSource) params.set("source", state.threatsSource);
+    if (q) params.set("q", q);
     if (cat) params.set("category", cat);
     if (risk) params.set("risk_level", risk);
     if (sort) params.set("sort", sort);
@@ -937,14 +1208,20 @@
         data.items.forEach((t) => {
           const row = el("div", "feed-item");
           const top = el("div", "feed-row");
+          const leftHead = el("div", "card-actions");
+          const srcTag = el("span", "tag", t.source === "darkweb" ? "Dark web" : "Telegram");
+          const headline = el("span", "feed-headline", `${formatCategory(t.category)} · ${formatChannelName(t.channel)}`);
+          headline.title = t.channel || "";
+          leftHead.append(srcTag, headline);
           top.append(
-            el("span", "feed-headline", `${formatCategory(t.category)} · ${t.channel || "unknown"}`),
+            leftHead,
             el("span", `sev-badge ${sevClass(t.risk_level)}`, `${titleCaseWord(t.risk_level || "low")} · ${t.risk_score ?? 0}`)
           );
+          const clfTag = t.classifier_method === "tfidf_logreg" ? "TF-IDF AI" : "Keyword rules";
           row.append(
             top,
             el("p", "card-snippet", (t.message_clean || "").slice(0, 180)),
-            el("span", "feed-meta", `${t.sightings ?? 1} sightings · ${formatDate(t.collected_at)}`)
+            el("span", "feed-meta", `${clfTag} · ${t.sightings ?? 1} sightings · ${formatDate(t.collected_at)}`)
           );
           makeClickable(row, () => openThreatDetail(t.id));
           list.append(row);
@@ -1038,10 +1315,12 @@
     });
 
     // Ransomware sub-tabs & forms
-    document.querySelectorAll(".sub-tab").forEach((b) => {
+    document.querySelectorAll("#view-ransomware .sub-tab").forEach((b) => {
       b.addEventListener("click", () => setRansomwareMode(b.dataset.rwMode));
     });
     $("rw-victims-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareVictims(); });
+    $("rw-recent-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareRecent(); });
+    $("rw-recent-order").addEventListener("change", () => runRansomwareRecent());
     $("rw-neg-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareNegotiations(); });
     $("rw-notes-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareNotes(); });
     $("rw-iocs-form").addEventListener("submit", (e) => { e.preventDefault(); runRansomwareIocs(); });
@@ -1117,7 +1396,18 @@
       });
     });
 
-    // Threats filters & pagination
+    // Threats search, source sub-tabs, filters & pagination
+    $("threats-search-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      loadThreats(1);
+    });
+    $("filter-search").addEventListener("search", () => loadThreats(1));
+    document.querySelectorAll("#view-threats .sub-tab").forEach((b) => {
+      b.addEventListener("click", () => {
+        setThreatsSource(b.dataset.threatSource || "");
+        loadThreats(1);
+      });
+    });
     ["filter-category", "filter-risk", "filter-sort"].forEach((id) => {
       $(id).addEventListener("change", () => loadThreats(1));
     });
