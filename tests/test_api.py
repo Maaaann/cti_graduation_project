@@ -89,6 +89,22 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/threats/nope", headers=H).status_code, 404)
         self.assertEqual(self.client.get("/threats/" + "x" * 100, headers=H).status_code, 422)
 
+    def test_live_ai_classify_sandbox_is_read_only_and_explainable(self):
+        self.assertEqual(self.client.post("/ai/classify", json={"text": "hello"}).status_code, 401)
+        r = self.client.post(
+            "/ai/classify",
+            json={"text": "CVE-2026-105133 improper authentication vulnerability allows remote attacker"},
+            headers=H,
+        )
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body["category"], "exploit_cve")
+        self.assertIn("probabilities", body)
+        self.assertIn("top_features", body)
+        self.assertTrue(any(i["type"] == "cve" for i in body["iocs"]))
+        # Never writes to MongoDB (total threats stays 3)
+        self.assertEqual(self.client.get("/threats", headers=H).json()["total"], 3)
+
     # ---- leaks, cve, stats -------------------------------------------------------------------------------
     def test_latest_leaks(self):
         r = self.client.get("/leaks/latest", headers=H).json()

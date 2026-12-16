@@ -94,13 +94,27 @@ class _VisibleTextParser(HTMLParser):
             self.text_parts.append(data)
 
 
+# Collapse CSS rolling-odometer countdowns ("84 83 82 ... 00 h") into "84h"
+_COUNTDOWN_RUN_RE = re.compile(r"(?:\b\d{1,3}\s+){4,}\d{1,3}\s*([dhms])\b", re.I)
+
+
+def collapse_countdown_noise(text):
+    """Collapse rolling CSS countdown digit lists into a short readable timer (e.g. '84h 51m')."""
+    if not text:
+        return ""
+    return _COUNTDOWN_RUN_RE.sub(
+        lambda m: f"{m.group(0).split()[0]}{m.group(1).lower()}",
+        text,
+    )
+
+
 def extract_text_from_html(html):
     """Extract (title, visible_text) from an HTML string using Python's built-in parser."""
     parser = _VisibleTextParser()
     parser.feed(html or "")
     parser.close()
     title = re.sub(r"\s+", " ", " ".join(parser.title_parts)).strip()
-    text = re.sub(r"\s+", " ", " ".join(parser.text_parts)).strip()
+    text = collapse_countdown_noise(re.sub(r"\s+", " ", " ".join(parser.text_parts)).strip())
     return title, text
 
 
@@ -234,7 +248,7 @@ class _PostBlockParser(HTMLParser):
             if self._stack[-1]["depth"] == 0:
                 frame = self._stack.pop()
                 if not frame["has_child_card"]:          # keep leaf cards only (never outer wrappers)
-                    text = re.sub(r"\s+", " ", " ".join(frame["text"])).strip()
+                    text = collapse_countdown_noise(re.sub(r"\s+", " ", " ".join(frame["text"])).strip())
                     if len(text) >= MIN_POST_CHARS:
                         self.blocks.append({
                             "text": text,

@@ -119,6 +119,50 @@ def classify(text, iocs=None, model_path=None, use_model=True, min_confidence=CO
     return keyword_classify(text, iocs)
 
 
+def explain(text, iocs=None, model_path=None, top_n=5):
+    """
+    Return the classification result plus Explainable AI (XAI) details:
+      * probabilities: {category: probability} across all 5 classes
+      * top_features:  [{"term": word, "weight": score}, ...] showing the exact
+                       words in THIS message that pushed the predicted category.
+    Read-only helper — never modifies classify() behavior or storage.
+    """
+    result = classify(text, iocs=iocs, model_path=model_path)
+    probabilities = {}
+    top_features = []
+
+    model = load_model(model_path)
+    t = (text or "").strip()
+    if model is not None and t:
+        vec = model.named_steps["tfidf"].transform([t])
+        clf = model.named_steps["clf"]
+        probs = clf.predict_proba(vec)[0]
+        classes = [str(c) for c in clf.classes_]
+        probabilities = {cls: round(float(p), 4) for cls, p in zip(classes, probs)}
+
+        target = result["category"]
+        if target in classes:
+            cls_idx = classes.index(target)
+            names = model.named_steps["tfidf"].get_feature_names_out()
+            weights = clf.coef_[cls_idx]
+            contributions = []
+            for feat_idx, tfidf_val in zip(vec.indices, vec.data):
+                score = float(tfidf_val * weights[feat_idx])
+                if score > 0:
+                    contributions.append((str(names[feat_idx]), score))
+            contributions.sort(key=lambda item: item[1], reverse=True)
+            top_features = [
+                {"term": term, "weight": round(score, 4)}
+                for term, score in contributions[:top_n]
+            ]
+
+    return {
+        **result,
+        "probabilities": probabilities,
+        "top_features": top_features,
+    }
+
+
 if __name__ == "__main__":
     tests = [
         "fresh combo 50k gmail accounts",

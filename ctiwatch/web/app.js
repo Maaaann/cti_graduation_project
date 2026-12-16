@@ -205,6 +205,127 @@
     $("detail-modal").classList.add("hidden");
   }
 
+  function openAiTestModal() {
+    $("ai-test-error").classList.add("hidden");
+    $("ai-test-modal").classList.remove("hidden");
+    $("ai-test-input").focus();
+  }
+
+  function closeAiTestModal() {
+    $("ai-test-modal").classList.add("hidden");
+  }
+
+  function renderAiExplanationBlock(xai) {
+    if (!xai) return null;
+    const probs = xai.probabilities && typeof xai.probabilities === "object" ? Object.entries(xai.probabilities) : [];
+    const feats = Array.isArray(xai.top_features) ? xai.top_features : [];
+    if (!probs.length && !feats.length) return null;
+
+    const block = el("div", "detail-block");
+    block.append(el("h4", "", "Explainable AI (why this category was chosen)"));
+
+    if (feats.length) {
+      const lbl = el("p", "meta-text", "Top contributing words / phrases from this message:");
+      lbl.style.margin = "0 0 8px";
+      const tags = el("div", "card-tags");
+      feats.forEach((f) => {
+        tags.append(el("span", "tag", `${f.term} (+${Number(f.weight).toFixed(2)})`));
+      });
+      block.append(lbl, tags);
+    }
+
+    if (probs.length) {
+      const list = el("div", "drawer-list");
+      list.style.marginTop = feats.length ? "12px" : "0";
+      probs
+        .sort((a, b) => Number(b[1]) - Number(a[1]))
+        .forEach(([cat, p]) => {
+          const pct = Math.round(Number(p) * 100);
+          list.append(makeBarRow(formatCategory(cat), `${pct}%`, pct));
+        });
+      block.append(list);
+    }
+    return block;
+  }
+
+  async function runAiSandbox() {
+    const text = $("ai-test-input").value.trim();
+    if (!text) return;
+    const errEl = $("ai-test-error");
+    const out = $("ai-test-output");
+    const btn = $("ai-test-submit");
+
+    errEl.classList.add("hidden");
+    out.replaceChildren(el("p", "empty-msg", "Running live AI classification"));
+    btn.disabled = true;
+
+    try {
+      const res = await apiFetch("/ai/classify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+
+      out.replaceChildren();
+
+      const summary = el("div", "victim-meta-grid");
+      const methodLabel = res.method === "tfidf_logreg" ? "TF-IDF + LogReg AI" : "Keyword fallback";
+      [
+        ["Predicted category", formatCategory(res.category)],
+        ["Confidence", `${Math.round((res.confidence || 0) * 100)}%`],
+        ["Method", methodLabel],
+        ["Risk score", `${titleCaseWord(res.risk_level)} (${res.risk_score ?? 0}/100)`],
+      ].forEach(([k, v]) => {
+        const box = el("div", "victim-stat");
+        box.append(el("span", "victim-stat-label", k), el("span", "victim-stat-value", v));
+        summary.append(box);
+      });
+      out.append(summary);
+
+      const xaiBlock = renderAiExplanationBlock(res);
+      if (xaiBlock) out.append(xaiBlock);
+
+      const prepBlock = el("div", "detail-block");
+      prepBlock.append(
+        el("h4", "", `Preprocessed text (cleaner.py · language: ${res.language || "unknown"})`),
+        el("pre", "detail-pre", res.cleaned_text || "(empty)")
+      );
+      out.append(prepBlock);
+
+      if (Array.isArray(res.iocs) && res.iocs.length) {
+        const iocBlock = el("div", "detail-block");
+        iocBlock.append(el("h4", "", `Extracted IOCs (${res.iocs.length})`));
+        const tags = el("div", "card-tags");
+        res.iocs.forEach((i) => tags.append(el("span", "tag", `${i.type}: ${i.value}`)));
+        iocBlock.append(tags);
+        out.append(iocBlock);
+      }
+
+      if (Array.isArray(res.risk_reasons) && res.risk_reasons.length) {
+        const riskBlock = el("div", "detail-block");
+        riskBlock.append(el("h4", "", "Risk score breakdown"));
+        const ul = el("ul", "detail-list");
+        res.risk_reasons.forEach((r) => ul.append(el("li", "", r)));
+        riskBlock.append(ul);
+        out.append(riskBlock);
+      }
+    } catch (err) {
+      errEl.textContent = err.message;
+      errEl.classList.remove("hidden");
+      out.replaceChildren();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  function formatReadableText(text) {
+    if (!text) return "";
+    return String(text)
+      .replace(/(?:\b\d{1,3}\s+){4,}\d{1,3}\s*([dhms])\b/gi, (m, unit) => `${m.trim().split(/\s+/)[0]}${unit.toLowerCase()}`)
+      .replace(/(?:\b\d{1,3}\s+){6,}\d{1,3}\s*$/g, "…")
+      .trim();
+  }
+
   async function openThreatDetail(threatId) {
     if (!threatId) return;
     $("detail-title").textContent = "Loading threat";
@@ -215,13 +336,61 @@
     try {
       const t = await apiFetch(`/threats/${encodeURIComponent(threatId)}`);
       const srcLabel = t.source === "darkweb" ? "Dark web (.onion)" : titleCaseWord(t.source || "telegram");
-      const clfLabel = t.classifier_method === "tfidf_logreg" ? "TF-IDF AI" : (t.classifier_method || "rules");
-      $("detail-title").textContent = `${formatCategory(t.category)} · ${t.channel || "unknown"}`;
-      $("detail-meta").textContent = `${srcLabel} · ${titleCaseWord(t.risk_level || "low")} (${t.risk_score ?? 0}/100) · ${clfLabel} · ${t.sightings ?? 1} sightings · ${formatDate(t.collected_at)}`;
+      const clfLabel = t.classifier_method === "tfidf_logreg" ? "TF-IDF AI" : "Keyword rules";
+      const confPct = typeof t.confidence === "number" ? `${Math.round(t.confidence * 100)}%` : "—";
+
+      $("detail-title").textContent = `${formatCategory(t.category)} · ${formatChannelName(t.channel)}`;
+      $("detail-meta").textContent = `${srcLabel} · ${t.sightings ?? 1} sighting(s) · ${formatDate(t.collected_at)}`;
 
       const body = $("detail-body");
       body.replaceChildren();
 
+      // 1. Clean 4-box summary grid
+      const summaryGrid = el("div", "victim-meta-grid");
+      [
+        ["Source", srcLabel],
+        ["Site / Channel", t.channel || "unknown"],
+        ["Risk score", `${titleCaseWord(t.risk_level || "low")} (${t.risk_score ?? 0}/100)`],
+        ["Classifier", `${clfLabel} (${confPct})`],
+      ].forEach(([k, v]) => {
+        const box = el("div", "victim-stat");
+        box.append(el("span", "victim-stat-label", k), el("span", "victim-stat-value", v));
+        summaryGrid.append(box);
+      });
+      body.append(summaryGrid);
+
+      // 2. Human-readable original message + optional toggle for preprocessed text
+      const msgBlock = el("div", "detail-block");
+      const msgHead = el("div", "detail-block-head");
+      msgHead.append(el("h4", "", "Message"));
+      const rawReadable = formatReadableText(t.message_raw || t.message_clean || "(empty)");
+      const cleanReadable = formatReadableText(t.message_clean || "(empty)");
+
+      if (t.message_clean) {
+        const toggleBtn = el("button", "provider-link-btn", "Show preprocessed text");
+        toggleBtn.type = "button";
+        const cleanWrap = el("div", "hidden");
+        cleanWrap.style.marginTop = "12px";
+        cleanWrap.append(
+          el("h4", "", "Preprocessed text (cleaner.py)"),
+          el("pre", "detail-pre", cleanReadable)
+        );
+        toggleBtn.addEventListener("click", () => {
+          const isHidden = cleanWrap.classList.toggle("hidden");
+          toggleBtn.textContent = isHidden ? "Show preprocessed text" : "Hide preprocessed text";
+        });
+        msgHead.append(toggleBtn);
+        msgBlock.append(msgHead, el("p", "readable-message", rawReadable), cleanWrap);
+      } else {
+        msgBlock.append(msgHead, el("p", "readable-message", rawReadable));
+      }
+      body.append(msgBlock);
+
+      // 3. Explainable AI breakdown (top driving words + 5-class probabilities)
+      const xaiBlock = renderAiExplanationBlock(t.ai_explanation);
+      if (xaiBlock) body.append(xaiBlock);
+
+      // 4. Detected threat signals
       if (Array.isArray(t.signals) && t.signals.length) {
         const sigBlock = el("div", "detail-block");
         sigBlock.append(el("h4", "", "Detected threat signals"));
@@ -231,29 +400,36 @@
         body.append(sigBlock);
       }
 
-      const msgBlock = el("div", "detail-block");
-      msgBlock.append(el("h4", "", "Cleaned message"), el("pre", "detail-pre", t.message_clean || "(empty)"));
-      body.append(msgBlock);
-
+      // 4. Risk score reasons (clean bullet list)
       if (Array.isArray(t.risk_reasons) && t.risk_reasons.length) {
         const riskBlock = el("div", "detail-block");
-        riskBlock.append(el("h4", "", "Risk score reasons"), el("pre", "detail-pre", t.risk_reasons.join("\n")));
+        riskBlock.append(el("h4", "", "Risk score breakdown"));
+        const ul = el("ul", "detail-list");
+        t.risk_reasons.forEach((r) => ul.append(el("li", "", r)));
+        riskBlock.append(ul);
         body.append(riskBlock);
       }
 
+      // 5. Extracted IOCs (clean pill tags)
       if (Array.isArray(t.iocs) && t.iocs.length) {
         const iocBlock = el("div", "detail-block");
         iocBlock.append(el("h4", "", `Extracted IOCs (${t.iocs.length})`));
-        const lines = t.iocs.map((i) => `[${i.type}] ${i.value} (${i.confidence || "medium"})`).join("\n");
-        iocBlock.append(el("pre", "detail-pre", lines));
+        const tags = el("div", "card-tags");
+        t.iocs.forEach((i) => tags.append(el("span", "tag", `${i.type}: ${i.value}`)));
+        iocBlock.append(tags);
         body.append(iocBlock);
       }
 
+      // 6. Attached files (metadata only)
       if (Array.isArray(t.files) && t.files.length) {
         const fileBlock = el("div", "detail-block");
         fileBlock.append(el("h4", "", "Attached files (metadata only)"));
-        const lines = t.files.map((f) => `${f.filename || "file"} (${f.size_kb ?? 0} KB)`).join("\n");
-        fileBlock.append(el("pre", "detail-pre", lines));
+        const tags = el("div", "card-tags");
+        t.files.forEach((f) => {
+          const size = f.size_kb ? ` (${f.size_kb} KB)` : "";
+          tags.append(el("span", "tag", `${f.filename || "file"}${size}`));
+        });
+        fileBlock.append(tags);
         body.append(fileBlock);
       }
     } catch (err) {
@@ -1220,7 +1396,7 @@
           const clfTag = t.classifier_method === "tfidf_logreg" ? "TF-IDF AI" : "Keyword rules";
           row.append(
             top,
-            el("p", "card-snippet", (t.message_clean || "").slice(0, 180)),
+            el("p", "card-snippet", formatReadableText(t.message_clean || "").slice(0, 180)),
             el("span", "feed-meta", `${clfTag} · ${t.sightings ?? 1} sightings · ${formatDate(t.collected_at)}`)
           );
           makeClickable(row, () => openThreatDetail(t.id));
@@ -1438,11 +1614,35 @@
       if (e.target === $("key-modal")) closeKeyModal();
     });
 
+    // Live Explainable AI test modal
+    $("open-ai-test-btn").addEventListener("click", openAiTestModal);
+    $("close-ai-test-btn").addEventListener("click", closeAiTestModal);
+    $("ai-test-modal").addEventListener("click", (e) => {
+      if (e.target === $("ai-test-modal")) closeAiTestModal();
+    });
+    $("ai-test-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      runAiSandbox();
+    });
+    $("ai-test-clear").addEventListener("click", () => {
+      $("ai-test-input").value = "";
+      $("ai-test-output").replaceChildren();
+      $("ai-test-error").classList.add("hidden");
+      $("ai-test-input").focus();
+    });
+    document.querySelectorAll(".example-chip[data-ai-sample]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        $("ai-test-input").value = chip.dataset.aiSample;
+        runAiSandbox();
+      });
+    });
+
     // Escape closes modals and open KPI drawer
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         closeDetailModal();
         closeKeyModal();
+        closeAiTestModal();
         closeKpiDrawer();
       }
     });

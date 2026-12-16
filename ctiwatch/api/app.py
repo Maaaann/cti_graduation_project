@@ -25,9 +25,14 @@ from fastapi import Depends, FastAPI, HTTPException, Path, Query, Security
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.security import APIKeyHeader
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from ctiwatch import config
+from ctiwatch.cleaner import clean_text, detect_language
+from ctiwatch.classifier import detect_signals, explain as explain_classification
 from ctiwatch.feeds import get_dashboard_feeds
+from ctiwatch.ioc_extractor import IOCExtractor
+from ctiwatch.risk import assess
 from ctiwatch.search.circl_cve import CirclCveSource
 from ctiwatch.search.fireintel import FireIntelSource
 from ctiwatch.search.local import LocalSource
@@ -42,6 +47,10 @@ from ctiwatch.storage import get_storage
 
 api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
 WEB_DIR = FilePath(__file__).resolve().parent.parent / "web"
+
+
+class AiClassifyRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
 
 
 def create_app(store=None, api_key=None, registry=None):
@@ -140,7 +149,46 @@ def create_app(store=None, api_key=None, registry=None):
         threat = store.get_threat(threat_id)
         if threat is None:
             raise HTTPException(404, "Threat not found")
+        threat = dict(threat)
+        threat["ai_explanation"] = explain_classification(
+            threat.get("message_clean") or "",
+            threat.get("iocs"),
+        )
         return threat
+
+    @app.post("/ai/classify", dependencies=protected)
+    def ai_classify_sandbox(body: AiClassifyRequest):
+        """Read-only live Explainable AI test endpoint (never writes to MongoDB)."""
+        raw = body.text.strip()
+        if not raw:
+            raise ValueError("text is empty")
+        cleaned = clean_text(raw)
+        extraction = IOCExtractor().extract(raw)
+        iocs = extraction["iocs"]
+        explanation = explain_classification(cleaned, iocs)
+        signals = detect_signals(cleaned, iocs)
+        risk = assess({
+            "category": explanation["category"],
+            "confidence": explanation["confidence"],
+            "iocs": iocs,
+            "files": [],
+            "sightings": 1,
+        })
+        return {
+            "raw_text": raw,
+            "cleaned_text": cleaned,
+            "language": detect_language(cleaned) if cleaned else "unknown",
+            "category": explanation["category"],
+            "confidence": explanation["confidence"],
+            "method": explanation["method"],
+            "probabilities": explanation["probabilities"],
+            "top_features": explanation["top_features"],
+            "iocs": iocs,
+            "signals": signals,
+            "risk_score": risk["risk_score"],
+            "risk_level": risk["risk_level"],
+            "risk_reasons": risk["risk_reasons"],
+        }
 
     @app.get("/leaks/latest", dependencies=protected)
     def latest_leaks(limit: int = Query(20, ge=1, le=100), store=Depends(get_store)):

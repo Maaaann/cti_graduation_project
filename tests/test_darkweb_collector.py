@@ -213,6 +213,12 @@ class DarkWebCollectorPipelineTests(unittest.TestCase):
         self.assertIn("alpha-corp.com", alpha["ioc_values"])
         self.assertIn("betafinance.org", beta["ioc_values"])
 
+    def test_countdown_odometer_digits_are_collapsed(self):
+        from ctiwatch.collectors.darkweb import collapse_countdown_noise
+        raw = "Company #380 pending exposure 84 83 82 81 80 79 01 00 h 51 50 49 48 47 00 m 30 29 28 27 26 00 s until exposure"
+        cleaned = collapse_countdown_noise(raw)
+        self.assertEqual(cleaned, "Company #380 pending exposure 84h 51m 30s until exposure")
+
 
 if __name__ == "__main__":
     unittest.main()

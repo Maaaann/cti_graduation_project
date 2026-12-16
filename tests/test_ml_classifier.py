@@ -11,7 +11,7 @@ try:
 except ImportError:
     SKLEARN_AVAILABLE = False
 
-from ctiwatch.classifier import CATEGORIES, classify, keyword_classify, reset_model_cache
+from ctiwatch.classifier import CATEGORIES, classify, explain, keyword_classify, reset_model_cache
 from scripts.train_classifier import train_and_evaluate
 
 
@@ -114,6 +114,12 @@ class MlClassifierTests(unittest.TestCase):
                 min_confidence=0.99,
             )
             self.assertEqual((low_conf["category"], low_conf["method"]), ("exploit_cve", "keyword_rules"))
+
+            # Explainable AI returns probabilities + top contributing words for the input
+            xai = explain("new lockbit ransomware victim deadline expired", model_path=model_path)
+            self.assertEqual(xai["category"], "ransomware")
+            self.assertEqual(len(xai["probabilities"]), 5)
+            self.assertTrue(any(f["term"] == "ransomware" for f in xai["top_features"]))
 
             # Empty text stays safe
             empty_pred = classify("   ", model_path=model_path)

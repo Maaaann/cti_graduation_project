@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=6">
+  <link rel="stylesheet" href="/static/style.css?v=8">
 </head>
 <body>
   <div class="app-shell">
@@ -378,10 +378,13 @@
             <h1>Collected threats</h1>
             <p class="subtitle-sm">AI-classified and risk-scored records from Telegram channels and dark web .onion sites</p>
           </div>
-          <div class="sub-tabs" role="tablist" aria-label="Filter threats by collection source">
-            <button class="sub-tab active" data-threat-source="" type="button">All</button>
-            <button class="sub-tab" data-threat-source="telegram" type="button">Telegram</button>
-            <button class="sub-tab" data-threat-source="darkweb" type="button">Dark web (.onion)</button>
+          <div class="card-actions">
+            <div class="sub-tabs" role="tablist" aria-label="Filter threats by collection source">
+              <button class="sub-tab active" data-threat-source="" type="button">All</button>
+              <button class="sub-tab" data-threat-source="telegram" type="button">Telegram</button>
+              <button class="sub-tab" data-threat-source="darkweb" type="button">Dark web (.onion)</button>
+            </div>
+            <button id="open-ai-test-btn" class="btn-secondary" type="button" title="Test the live AI classifier on any custom text without saving to MongoDB">Test AI</button>
           </div>
         </div>
 
@@ -486,6 +489,37 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=6"></script>
+  <!-- Live Explainable AI Sandbox Modal (read-only, never writes to MongoDB) -->
+  <div id="ai-test-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="ai-test-title">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <h3 id="ai-test-title">Live Explainable AI Classifier</h3>
+          <p class="subtitle-sm">Type any message to test preprocessing, IOC extraction, live 5-class probabilities, and top driving words (read-only, never saved).</p>
+        </div>
+        <button id="close-ai-test-btn" class="btn-secondary" type="button">Close</button>
+      </div>
+
+      <div class="syntax-examples" style="margin-bottom: 12px;">
+        <span class="syntax-label">Try</span>
+        <button class="example-chip" type="button" data-ai-sample="Acme Corp Manufacturing deadline expired not paid leaked archive torrent">Ransomware</button>
+        <button class="example-chip" type="button" data-ai-sample="CVE-2026-105133 improper authentication vulnerability allows remote attacker to execute code">Exploit / CVE</button>
+        <button class="example-chip" type="button" data-ai-sample="Bug bounty writeup: how I found an IDOR vulnerability and earned a reward">Irrelevant noise</button>
+      </div>
+
+      <form id="ai-test-form" class="modal-form" style="margin-top: 0;">
+        <textarea id="ai-test-input" class="modal-textarea" rows="3" maxlength="2000" placeholder="Enter any dark web post, Telegram message, CVE advisory, or custom sentence..." required></textarea>
+        <div class="modal-actions">
+          <button id="ai-test-clear" class="btn-secondary" type="button">Clear</button>
+          <button id="ai-test-submit" class="btn-primary" type="submit">Classify live</button>
+        </div>
+      </form>
+
+      <div id="ai-test-error" class="alert-error hidden" style="margin-top: 12px;"></div>
+      <div id="ai-test-output" class="detail-body"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>
